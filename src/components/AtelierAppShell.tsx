@@ -636,6 +636,7 @@ export default function AtelierAppShell() {
               kpis={kpis}
               lang={lang}
               t={t}
+              syncStatus={syncStatus}
               authUser={authUser}
               onOpenLogin={() => {}}
               onLogout={logout}
