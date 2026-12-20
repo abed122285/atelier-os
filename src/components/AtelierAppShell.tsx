@@ -4,9 +4,19 @@ import React, { useState, useMemo } from "react";
 import { useAtelierStore, formatDZD } from "@/context/AtelierStoreContext";
 import { LucideIcon, LucideIconName } from "@/components/icons/LucideIcons";
 import { BlurText } from "@/components/react-bits/BlurText";
-import { SpotlightCard } from "@/components/react-bits/SpotlightCard";
-import { CountUp } from "@/components/react-bits/CountUp";
-import { AtelierSelectiveSmoothScroll } from "@/components/motion/AtelierMotionSystem";
+import { AuthGateScreen } from "@/components/AuthGateScreen";
+import { AtelierEmptyState } from "@/components/ui/AtelierEmptyState";
+import { DashboardView, InventoryView, PurchasesView, SuppliersView } from "@/components/modules/CoreModules";
+import { ModelsView, ProductionView, FinishedProductsView } from "@/components/modules/ProductionModules";
+import {
+  InvoicesView,
+  PaymentsView,
+  CustomersView,
+  FinanceView,
+  ReportsView,
+  SettingsView,
+} from "@/components/modules/CommercialModules";
+import { UsersRbacView } from "@/components/modules/UsersRbacView";
 
 type ModuleKey =
   | "dashboard"
@@ -22,6 +32,7 @@ type ModuleKey =
   | "customers"
   | "finance"
   | "reports"
+  | "users"
   | "settings";
 
 interface NavItem {
@@ -29,23 +40,25 @@ interface NavItem {
   icon: LucideIconName;
   ar: string;
   fr: string;
+  permission?: string;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { key: "dashboard", icon: "LayoutDashboard", ar: "لوحة القيادة", fr: "Tableau de bord" },
-  { key: "inventory", icon: "Boxes", ar: "المخزون والمواد", fr: "Stock & Matières" },
-  { key: "purchases", icon: "ShoppingBasket", ar: "المشتريات", fr: "Achats Matières" },
-  { key: "suppliers", icon: "Truck", ar: "الموردون", fr: "Fournisseurs" },
-  { key: "models", icon: "Shirt", ar: "الموديلات و BOM", fr: "Modèles & BOM" },
-  { key: "production", icon: "Factory", ar: "أوامر الإنتاج", fr: "Ordres Production" },
-  { key: "finished", icon: "PackageCheck", ar: "المنتجات الجاهزة", fr: "Produits Finis" },
-  { key: "pos", icon: "ShoppingCart", ar: "نقطة البيع POS", fr: "Point de Vente" },
-  { key: "invoices", icon: "FileText", ar: "الفواتير", fr: "Factures" },
-  { key: "payments", icon: "Wallet", ar: "المدفوعات والمرتجعات", fr: "Paiements & Retours" },
-  { key: "customers", icon: "Users", ar: "الزبائن ودفتر القياسات", fr: "Clients & Mesures" },
-  { key: "finance", icon: "ChartNoAxesCombined", ar: "المالية والمصاريف", fr: "Finance & Charges" },
-  { key: "reports", icon: "ChartPie", ar: "التقارير والتحليلات", fr: "Rapports & Analyses" },
-  { key: "settings", icon: "Settings2", ar: "الإعدادات والنظام", fr: "Paramètres" },
+  { key: "dashboard", icon: "LayoutDashboard", ar: "لوحة القيادة", fr: "Tableau de bord", permission: "dashboard.view" },
+  { key: "inventory", icon: "Boxes", ar: "المخزون والمواد", fr: "Stock & Matières", permission: "inventory.view" },
+  { key: "purchases", icon: "ShoppingBasket", ar: "المشتريات", fr: "Achats Matières", permission: "purchases.view" },
+  { key: "suppliers", icon: "Truck", ar: "الموردون", fr: "Fournisseurs", permission: "purchases.view" },
+  { key: "models", icon: "Shirt", ar: "الموديلات و BOM", fr: "Modèles & BOM", permission: "models.view" },
+  { key: "production", icon: "Factory", ar: "أوامر الإنتاج", fr: "Ordres Production", permission: "production.view" },
+  { key: "finished", icon: "PackageCheck", ar: "المنتجات الجاهزة", fr: "Produits Finis", permission: "models.view" },
+  { key: "pos", icon: "ShoppingCart", ar: "نقطة البيع POS", fr: "Point de Vente", permission: "sales.create" },
+  { key: "invoices", icon: "FileText", ar: "الفواتير", fr: "Factures", permission: "invoices.view" },
+  { key: "payments", icon: "Wallet", ar: "المدفوعات والمرتجعات", fr: "Paiements & Retours", permission: "invoices.view" },
+  { key: "customers", icon: "Users", ar: "الزبائن ودفتر القياسات", fr: "Clients & Mesures", permission: "customers.view" },
+  { key: "finance", icon: "ChartNoAxesCombined", ar: "المالية والمصاريف", fr: "Finance & Charges", permission: "finance.view" },
+  { key: "reports", icon: "ChartPie", ar: "التقارير والتحليلات", fr: "Rapports & Analyses", permission: "reports.view" },
+  { key: "users", icon: "SlidersHorizontal", ar: "المستخدمون والصلاحيات", fr: "Utilisateurs & RBAC", permission: "employees.manage" },
+  { key: "settings", icon: "Settings2", ar: "الإعدادات والنظام", fr: "Paramètres", permission: "settings.manage" },
 ];
 
 export default function AtelierAppShell() {
@@ -58,15 +71,25 @@ export default function AtelierAppShell() {
     searchQuery,
     setSearchQuery,
     syncStatus,
+    authLoading,
+    authUser,
+    toastError,
+    clearToastError,
+    logout,
     kpis,
     addMaterial,
     updateMaterial,
     adjustStock,
+    addSupplier,
+    addPurchase,
+    addModel,
     createProductionOrder,
     advanceProductionStage,
     completeSale,
     recordInvoicePayment,
+    addCustomer,
     addExpense,
+    updateWorkshopSettings,
   } = useAtelierStore();
 
   const [activeTab, setActiveTab] = useState<ModuleKey>("dashboard");
@@ -76,16 +99,25 @@ export default function AtelierAppShell() {
   const [posCart, setPosCart] = useState<
     Array<{ variantId: string; code: string; nameAr: string; nameFr: string; size: string; color: string; qty: number; unitPrice: number }>
   >([]);
-  const [posCustomerId, setPosCustomerId] = useState<string>("CUST-01");
+  const [posCustomerId, setPosCustomerId] = useState<string>("");
   const [posDiscount, setPosDiscount] = useState<number>(0);
   const [posMethod, setPosMethod] = useState<string>("CASH");
 
-  const [editMaterialModal, setEditMaterialModal] = useState<any>(null);
   const [previewInvoiceId, setPreviewInvoiceId] = useState<string | null>(null);
   const [printFormat, setPrintFormat] = useState<"a4" | "thermal">("a4");
 
   const isAr = lang === "ar";
+  const isDark = theme === "dark";
   const t = (ar: string, fr: string) => (isAr ? ar : fr);
+
+  const visibleNavItems = useMemo(() => {
+    if (!authUser) return [];
+    if (authUser.accountType === "OWNER" || authUser.roleCode === "OWNER_ADMIN") {
+      return NAV_ITEMS;
+    }
+    const perms = new Set<string>(authUser.permissions || []);
+    return NAV_ITEMS.filter((item) => !item.permission || perms.has(item.permission));
+  }, [authUser]);
 
   const filteredMaterials = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -108,6 +140,14 @@ export default function AtelierAppShell() {
         f.nameFr.toLowerCase().includes(q)
     );
   }, [state.finishedProducts, searchQuery]);
+
+  // Mandatory Authentication Gate — zero ERP markup rendered before verified Supabase session
+  if (authLoading) {
+    return <AuthGateScreen loading />;
+  }
+  if (!authUser) {
+    return <AuthGateScreen />;
+  }
 
   const addToPosCart = (fp: any) => {
     if (fp.stock <= 0) return;
@@ -133,13 +173,17 @@ export default function AtelierAppShell() {
     });
   };
 
+  const removeFromPosCart = (variantId: string) => {
+    setPosCart((prev) => prev.filter((i) => i.variantId !== variantId));
+  };
+
   const posSubtotal = posCart.reduce((acc, item) => acc + item.qty * item.unitPrice, 0);
   const posNetTotal = Math.max(0, posSubtotal - posDiscount);
 
   const handleCheckoutPos = async () => {
     if (posCart.length === 0) return;
     await completeSale({
-      customerId: posCustomerId,
+      customerId: posCustomerId || state.customers[0]?.id || "",
       items: posCart,
       discount: posDiscount,
       paidAmount: posNetTotal,
@@ -150,13 +194,25 @@ export default function AtelierAppShell() {
     setActiveTab("invoices");
   };
 
-  const activeNav = NAV_ITEMS.find((n) => n.key === activeTab) || NAV_ITEMS[0];
+  const activeNav = visibleNavItems.find((n) => n.key === activeTab) || visibleNavItems[0] || NAV_ITEMS[0];
+
+  const syncLabel =
+    syncStatus === "syncing"
+      ? t("جاري المزامنة...", "Synchronisation...")
+      : syncStatus === "synced"
+        ? t("Supabase / متصل", "Supabase / Connecté")
+        : t("وضع غير متصل", "Hors ligne");
+
+  const canAccessPos =
+    authUser.accountType === "OWNER" ||
+    authUser.roleCode === "OWNER_ADMIN" ||
+    (authUser.permissions || []).includes("sales.create");
 
   return (
     <div
       dir={isAr ? "rtl" : "ltr"}
       className={`min-h-screen flex flex-col md:flex-row ${
-        theme === "dark" ? "bg-[#0B0B0D] text-[#F5F2EB]" : "bg-[#FAF7F2] text-[#141416]"
+        isDark ? "bg-[#0B0B0D] text-[#F6F2EB]" : "bg-[#FAF7F2] text-[#141210]"
       }`}
     >
       {mobileDrawerOpen && (
@@ -167,24 +223,24 @@ export default function AtelierAppShell() {
       )}
 
       <aside
-        className={`fixed md:sticky top-0 z-50 h-screen flex flex-col bg-[#0F0F12] text-[#F5F2EB] border-e border-[#C8A45D]/20 transition-all shrink-0 ${
+        className={`fixed md:sticky top-0 z-50 h-screen flex flex-col bg-[#121110] text-[#F6F2EB] border-e border-[#262320] transition-transform shrink-0 ${
           sidebarCollapsed ? "md:w-20" : "md:w-64 lg:w-72"
         } ${
           mobileDrawerOpen
             ? "translate-x-0 w-72"
             : isAr
-            ? "translate-x-full md:translate-x-0"
-            : "-translate-x-full md:translate-x-0"
+              ? "translate-x-full md:translate-x-0"
+              : "-translate-x-full md:translate-x-0"
         }`}
       >
-        <div className="p-4 border-b border-[#C8A45D]/20 flex items-center justify-between bg-[#09090B]">
+        <div className="p-4 border-b border-[#262320] flex items-center justify-between bg-[#09090B]">
           <div className="flex items-center gap-3 overflow-hidden">
-            <div className="w-11 h-11 rounded-lg bg-[#09090B] border border-[#C8A45D]/45 flex items-center justify-center shrink-0 overflow-hidden">
-              <img src="/assets/logo_afaf.webp" alt="AFAF EL ASSLI" className="w-9 h-9 object-contain" />
+            <div className="w-10 h-10 rounded-xl bg-[#161513] border border-[#D4AF37]/40 flex items-center justify-center shrink-0 overflow-hidden">
+              <img src="/assets/logo_afaf.webp" alt="AFAF EL ASSLI" className="w-8 h-8 object-contain" />
             </div>
             {!sidebarCollapsed && (
               <div className="min-w-0">
-                <div className="text-sm font-bold tracking-wider text-[#C8A45D] truncate">AFAF EL ASSLI</div>
+                <div className="text-sm font-bold tracking-wider text-[#D4AF37] truncate">AFAF EL ASSLI</div>
                 <div className="text-[11px] text-[#9E988E] truncate">
                   {t("دار الأزياء الراقية • ATELIER OS", "Haute Couture • ATELIER OS")}
                 </div>
@@ -193,13 +249,15 @@ export default function AtelierAppShell() {
           </div>
           <button
             type="button"
+            aria-label={t("طي القائمة", "Réduire le menu")}
             onClick={() => setSidebarCollapsed((c) => !c)}
-            className="hidden md:flex w-8 h-8 items-center justify-center rounded-lg text-[#9E988E] hover:text-[#C8A45D]"
+            className="hidden md:flex w-8 h-8 items-center justify-center rounded-lg text-[#9E988E] hover:text-[#D4AF37] transition-colors"
           >
             <LucideIcon name="Menu" size={17} />
           </button>
           <button
             type="button"
+            aria-label={t("إغلاق القائمة", "Fermer le menu")}
             onClick={() => setMobileDrawerOpen(false)}
             className="md:hidden w-9 h-9 flex items-center justify-center rounded-lg text-[#9E988E]"
           >
@@ -208,23 +266,24 @@ export default function AtelierAppShell() {
         </div>
 
         <nav className="flex-1 overflow-y-auto py-3 px-2.5 space-y-1">
-          {NAV_ITEMS.map((item) => {
+          {visibleNavItems.map((item) => {
             const isActive = activeTab === item.key;
             return (
               <button
                 key={item.key}
                 type="button"
+                aria-current={isActive ? "page" : undefined}
                 onClick={() => {
                   setActiveTab(item.key);
                   setMobileDrawerOpen(false);
                 }}
-                className={`w-full min-h-[44px] flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium transition-all ${
+                className={`w-full min-h-[42px] flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium transition-colors ${
                   isActive
-                    ? "bg-[#C8A45D]/15 text-[#E5C882] border border-[#C8A45D]/40"
+                    ? "bg-[#D4AF37]/15 text-[#E8CD7A] border border-[#D4AF37]/35"
                     : "text-[#C4BEB4] hover:bg-white/5 hover:text-white border border-transparent"
                 }`}
               >
-                <LucideIcon name={item.icon} size={18} className={isActive ? "text-[#C8A45D]" : "text-[#8E887E]"} />
+                <LucideIcon name={item.icon} size={17} className={isActive ? "text-[#D4AF37]" : "text-[#8E887E]"} />
                 {!sidebarCollapsed && <span className="truncate">{isAr ? item.ar : item.fr}</span>}
               </button>
             );
@@ -232,30 +291,39 @@ export default function AtelierAppShell() {
         </nav>
 
         {!sidebarCollapsed && (
-          <div className="p-3.5 border-t border-[#C8A45D]/15 bg-[#09090B]/90 text-[11px] text-[#9E988E] flex items-center justify-between">
-            <span>{syncStatus === "syncing" ? t("جاري الحفظ...", "Sync...") : "PostgreSQL / Active"}</span>
-            <span className="font-mono text-[#C8A45D]">{kpis.currentDateIso}</span>
+          <div className="p-3.5 border-t border-[#262320] bg-[#09090B]/90 text-[11px] text-[#9E988E] space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate font-semibold text-[#F6F2EB]">{authUser.fullName}</span>
+              <span className="px-1.5 py-0.5 rounded bg-[#D4AF37]/15 text-[#D4AF37] text-[10px] font-mono">
+                {authUser.accountType === "OWNER" ? "OWNER" : authUser.roleCode}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="truncate">{syncLabel}</span>
+              <span className="font-mono text-[#D4AF37] tabular-nums">{kpis.currentDateIso}</span>
+            </div>
           </div>
         )}
       </aside>
 
-      <div className="flex-1 flex flex-col min-w-0 pb-20 md:pb-0">
+      <div className="flex-1 flex flex-col min-w-0 pb-16 md:pb-0">
         <header
           className={`sticky top-0 z-30 border-b px-4 lg:px-6 py-3 flex flex-wrap items-center justify-between gap-3 ${
-            theme === "dark" ? "bg-[#121216]/90 border-white/10" : "bg-white/90 border-[#E6DFD3]"
+            isDark ? "bg-[#141315]/95 border-[#272529]" : "bg-white/95 border-[#E8E0D2]"
           }`}
         >
           <div className="flex items-center gap-3">
             <button
               type="button"
+              aria-label={t("فتح القائمة", "Ouvrir le menu")}
               onClick={() => setMobileDrawerOpen(true)}
-              className="md:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl border border-[#C8A45D]/30 text-[#C8A45D]"
+              className="md:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl border border-[#A67C37]/30 text-[#A67C37]"
             >
               <LucideIcon name="Menu" size={20} />
             </button>
             <div>
               <h1 className="text-base sm:text-lg font-bold flex items-center gap-2">
-                <LucideIcon name={activeNav.icon} size={20} className="text-[#9E772F]" />
+                <LucideIcon name={activeNav.icon} size={19} className="text-[#A67C37]" />
                 <BlurText text={isAr ? activeNav.ar : activeNav.fr} />
               </h1>
               <p className="text-xs opacity-70 hidden sm:block">
@@ -270,163 +338,312 @@ export default function AtelierAppShell() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t("بحث بالكود أو الاسم...", "Rechercher code, nom...")}
-              className="hidden sm:block px-3 py-2 rounded-xl text-xs border border-[#C8A45D]/30 bg-transparent"
+              className="hidden sm:block px-3 py-2 rounded-xl text-xs border border-[#A67C37]/30 bg-transparent"
             />
             <button
               type="button"
               onClick={() => setLang(isAr ? "fr" : "ar")}
-              className="min-h-[44px] px-3 py-2 rounded-xl text-xs font-semibold border border-[#C8A45D]/40 text-[#9E772F] flex items-center gap-1.5"
+              className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold border border-[#A67C37]/35 text-[#A67C37] flex items-center gap-1.5 transition-colors hover:bg-[#A67C37]/10"
             >
-              <LucideIcon name="Languages" size={16} />
+              <LucideIcon name="Languages" size={15} />
               <span>{isAr ? "FR" : "عربي"}</span>
             </button>
             <button
               type="button"
-              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-              className="min-w-[44px] min-h-[44px] px-2.5 py-2 rounded-xl text-xs border border-[#C8A45D]/30 flex items-center justify-center"
+              aria-label={isDark ? "Light mode" : "Dark mode"}
+              onClick={() => setTheme(isDark ? "light" : "dark")}
+              className="min-w-[40px] min-h-[40px] px-2.5 py-2 rounded-xl text-xs border border-[#A67C37]/30 flex items-center justify-center transition-colors hover:bg-[#A67C37]/10"
             >
-              <LucideIcon name={theme === "dark" ? "Sun" : "Moon"} size={17} />
+              <LucideIcon name={isDark ? "Sun" : "Moon"} size={16} />
             </button>
+            {canAccessPos && (
+              <button
+                type="button"
+                onClick={() => setActiveTab("pos")}
+                className="min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#A67C37] hover:bg-[#8F682B] text-white flex items-center gap-1.5 transition-colors"
+              >
+                <LucideIcon name="ShoppingCart" size={15} />
+                <span className="hidden lg:inline">{t("نقطة البيع POS", "Vente POS")}</span>
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => setActiveTab("pos")}
-              className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#9E772F] text-white flex items-center gap-1.5"
+              onClick={logout}
+              className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold border border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-500/10 transition-colors"
             >
-              <LucideIcon name="ShoppingCart" size={15} />
-              <span className="hidden lg:inline">{t("نقطة البيع POS", "Vente POS")}</span>
+              {t("خروج", "Quitter")}
             </button>
           </div>
         </header>
 
         <main className="flex-1 p-4 lg:p-6 space-y-6 max-w-[1600px] w-full mx-auto">
-          {activeTab === "dashboard" && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-              <SpotlightCard className="p-4 rounded-2xl border border-[#C8A45D]/25">
-                <div className="text-xs opacity-75 mb-1">{t("إجمالي المبيعات", "Chiffre d'Affaires")}</div>
-                <div className="text-xl font-bold font-mono"><CountUp value={kpis.totalSales} formatter={(v) => formatDZD(v, lang)} /></div>
-              </SpotlightCard>
-              <SpotlightCard className="p-4 rounded-2xl border border-[#C8A45D]/25">
-                <div className="text-xs opacity-75 mb-1">{t("صافي التدفق النقدي", "Trésorerie Nette")}</div>
-                <div className="text-xl font-bold font-mono"><CountUp value={kpis.netProfit} formatter={(v) => formatDZD(v, lang)} /></div>
-              </SpotlightCard>
-              <SpotlightCard className="p-4 rounded-2xl border border-[#C8A45D]/25">
-                <div className="text-xs opacity-75 mb-1">{t("قيمة المخزون", "Valeur du Stock")}</div>
-                <div className="text-xl font-bold font-mono"><CountUp value={kpis.rawStockValue + kpis.finishedStockRetailValue} formatter={(v) => formatDZD(v, lang)} /></div>
-              </SpotlightCard>
-              <SpotlightCard className="p-4 rounded-2xl border border-[#C8A45D]/25">
-                <div className="text-xs opacity-75 mb-1">{t("أوامر الإنتاج النشطة", "Ordres Actifs")}</div>
-                <div className="text-xl font-bold"><CountUp value={kpis.activeProductionCount} /></div>
-              </SpotlightCard>
+          {toastError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-red-500/35 bg-red-500/10 px-4 py-3 text-xs font-medium text-red-700 dark:text-red-300 flex items-center justify-between gap-2"
+            >
+              <div className="flex items-center gap-2">
+                <LucideIcon name="AlertTriangle" size={15} />
+                <span>{toastError}</span>
+              </div>
+              <button type="button" onClick={clearToastError} aria-label="Close">
+                <LucideIcon name="X" size={14} />
+              </button>
             </div>
           )}
 
+          {activeTab === "dashboard" && (
+            <DashboardView state={state} kpis={kpis} lang={lang} t={t} onNavigate={setActiveTab} />
+          )}
+
           {activeTab === "inventory" && (
-            <div className="space-y-4">
-              <div className="hidden md:block rounded-2xl border border-[#C8A45D]/25 overflow-x-auto">
-                <table className="w-full text-xs">
-                  <thead className="border-b border-[#C8A45D]/20">
-                    <tr>
-                      <th className="p-3 text-start">{t("الكود", "Code")}</th>
-                      <th className="p-3 text-start">{t("المادة", "Désignation")}</th>
-                      <th className="p-3 text-start">{t("الكمية", "Stock")}</th>
-                      <th className="p-3 text-start">{t("التكلفة", "Coût")}</th>
-                      <th className="p-3 text-end">{t("الإجراءات", "Actions")}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredMaterials.map((m: any) => (
-                      <tr key={m.id} className="border-t border-[#C8A45D]/10">
-                        <td className="p-3 font-mono text-[#9E772F]">{m.code}</td>
-                        <td className="p-3 font-semibold">{isAr ? m.nameAr : m.nameFr}</td>
-                        <td className="p-3 font-mono">{m.stock} {m.unit}</td>
-                        <td className="p-3 font-mono">{formatDZD(m.cost, lang)}</td>
-                        <td className="p-3 text-end space-x-1">
-                          <button type="button" onClick={() => setEditMaterialModal(m)} className="p-2 rounded-lg border border-[#C8A45D]/30">
-                            <LucideIcon name="Pencil" size={14} />
-                          </button>
-                          <button type="button" onClick={() => adjustStock(m.id, 5, "Entrée stock")} className="p-2 rounded-lg border border-emerald-500/30 text-emerald-600">
-                            <LucideIcon name="ArrowDownToLine" size={14} />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <div className="grid grid-cols-1 gap-3 md:hidden">
-                {filteredMaterials.map((m: any) => (
-                  <div key={m.id} className="p-4 rounded-2xl border border-[#C8A45D]/25 flex justify-between items-center">
-                    <div>
-                      <div className="text-xs font-mono text-[#9E772F]">{m.code}</div>
-                      <div className="text-sm font-bold">{isAr ? m.nameAr : m.nameFr}</div>
-                      <div className="text-xs font-mono">{m.stock} {m.unit} • {formatDZD(m.cost, lang)}</div>
-                    </div>
-                    <button type="button" onClick={() => setEditMaterialModal(m)} className="min-h-[44px] px-3 rounded-xl border border-[#C8A45D]/40 text-xs">
-                      {t("تعديل", "Éditer")}
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <InventoryView
+              filteredMaterials={filteredMaterials}
+              lang={lang}
+              t={t}
+              addMaterial={addMaterial}
+              updateMaterial={updateMaterial}
+              adjustStock={adjustStock}
+            />
+          )}
+
+          {activeTab === "purchases" && (
+            <PurchasesView state={state} kpis={kpis} lang={lang} t={t} addPurchase={addPurchase} />
+          )}
+
+          {activeTab === "suppliers" && (
+            <SuppliersView state={state} kpis={kpis} lang={lang} t={t} addSupplier={addSupplier} />
+          )}
+
+          {activeTab === "models" && <ModelsView state={state} lang={lang} t={t} addModel={addModel} />}
+
+          {activeTab === "production" && (
+            <ProductionView
+              state={state}
+              lang={lang}
+              t={t}
+              createProductionOrder={createProductionOrder}
+              advanceProductionStage={advanceProductionStage}
+            />
+          )}
+
+          {activeTab === "finished" && (
+            <FinishedProductsView
+              filteredFinished={filteredFinished}
+              lang={lang}
+              t={t}
+              onAddToPos={(fp) => {
+                addToPosCart(fp);
+                setActiveTab("pos");
+              }}
+            />
           )}
 
           {activeTab === "pos" && (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              <div className="lg:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {filteredFinished.map((fp: any) => (
-                  <div key={fp.id} className="p-4 rounded-2xl border border-[#C8A45D]/25 flex items-center justify-between gap-3">
-                    <div>
-                      <div className="text-xs font-mono text-[#9E772F]">{fp.code}</div>
-                      <div className="text-sm font-bold">{isAr ? fp.nameAr : fp.nameFr}</div>
-                      <div className="text-xs font-mono">{formatDZD(fp.price, lang)}</div>
-                    </div>
-                    <button type="button" onClick={() => addToPosCart(fp)} className="min-w-[44px] min-h-[44px] rounded-xl bg-[#9E772F] text-white flex items-center justify-center">
-                      <LucideIcon name="Plus" size={18} />
-                    </button>
+              <div className="lg:col-span-2">
+                {filteredFinished.length === 0 ? (
+                  <AtelierEmptyState
+                    icon="PackageCheck"
+                    titleAr="لا توجد منتجات جاهزة للبيع حالياً"
+                    titleFr="Aucun produit fini disponible"
+                    descriptionAr="أكمل أمر إنتاج واحد على الأقل لإدخال القطع الجاهزة إلى المخزون وبيعها في نقطة البيع."
+                    descriptionFr="Terminez au moins un ordre de production pour alimenter le stock produits finis."
+                    lang={lang}
+                    isDark={isDark}
+                    actionLabelAr="الذهاب إلى أوامر الإنتاج"
+                    actionLabelFr="Voir la production"
+                    onAction={() => setActiveTab("production")}
+                    isSearchEmpty={Boolean(searchQuery.trim()) && state.finishedProducts.length > 0}
+                    onResetSearch={() => setSearchQuery("")}
+                  />
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {filteredFinished.map((fp: any) => (
+                      <div
+                        key={fp.id}
+                        className="p-4 rounded-2xl border border-[#A67C37]/25 flex items-center justify-between gap-3"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <img
+                            src={fp.image || "/assets/abaya_black.webp"}
+                            alt={fp.nameFr}
+                            className="w-12 h-12 rounded-xl object-cover shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <div className="text-xs font-mono text-[#A67C37]">
+                              {fp.code} • {fp.stock} {t("متوفر", "dispo")}
+                            </div>
+                            <div className="text-sm font-bold truncate">{isAr ? fp.nameAr : fp.nameFr}</div>
+                            <div className="text-xs font-mono tabular-nums">{formatDZD(fp.price, lang)}</div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={fp.stock <= 0}
+                          onClick={() => addToPosCart(fp)}
+                          className="min-w-[44px] min-h-[44px] rounded-xl bg-[#A67C37] hover:bg-[#8F682B] text-white flex items-center justify-center disabled:opacity-40 shrink-0"
+                        >
+                          <LucideIcon name="Plus" size={18} />
+                        </button>
+                      </div>
+                    ))}
                   </div>
-                ))}
+                )}
               </div>
-              <div className="p-5 rounded-2xl border border-[#C8A45D]/25 space-y-4">
+
+              <div className="p-5 rounded-2xl border border-[#A67C37]/25 space-y-4">
                 <h2 className="text-sm font-bold">{t("سلة المبيعات POS", "Panier POS")}</h2>
-                <div className="text-sm font-mono font-bold">{formatDZD(posNetTotal, lang)}</div>
-                <button type="button" onClick={handleCheckoutPos} disabled={posCart.length === 0} className="w-full min-h-[44px] rounded-xl bg-[#9E772F] text-white text-xs font-bold disabled:opacity-40">
-                  {t("تأكيد البيع وإصدار الفاتورة", "Valider la Vente")}
+                <div className="space-y-2.5 text-xs">
+                  <div>
+                    <label htmlFor="pos-customer" className="block text-[11px] font-semibold mb-1 opacity-80">
+                      {t("الزبونة", "Cliente")}
+                    </label>
+                    <select
+                      id="pos-customer"
+                      value={posCustomerId}
+                      onChange={(e) => setPosCustomerId(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-[#A67C37]/30 bg-transparent"
+                    >
+                      <option value="">{t("زبونة عابرة (بدون ملف)", "Cliente de passage")}</option>
+                      {state.customers.map((c: any) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label htmlFor="pos-method" className="block text-[11px] font-semibold mb-1 opacity-80">
+                      {t("طريقة الدفع", "Mode de paiement")}
+                    </label>
+                    <select
+                      id="pos-method"
+                      value={posMethod}
+                      onChange={(e) => setPosMethod(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-[#A67C37]/30 bg-transparent"
+                    >
+                      <option value="CASH">{t("نقداً (Espèces)", "Espèces")}</option>
+                      <option value="CIB">{t("بطاقة CIB", "Carte CIB")}</option>
+                      <option value="EDAHABIA">{t("الذهبية Edahabia", "Edahabia")}</option>
+                      <option value="BANK_TRANSFER">{t("تحويل بنكي", "Virement bancaire")}</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label htmlFor="pos-discount" className="block text-[11px] font-semibold mb-1 opacity-80">
+                      {t("التخفيض (د.ج)", "Remise (DZD)")}
+                    </label>
+                    <input
+                      id="pos-discount"
+                      type="number"
+                      min={0}
+                      value={posDiscount}
+                      onChange={(e) => setPosDiscount(Math.max(0, Number(e.target.value) || 0))}
+                      className="w-full px-3 py-2 rounded-xl border border-[#A67C37]/30 bg-transparent tabular-nums"
+                    />
+                  </div>
+                </div>
+
+                <div className="divide-y divide-[#A67C37]/15 max-h-60 overflow-y-auto">
+                  {posCart.length === 0 ? (
+                    <p className="text-xs opacity-60 py-4 text-center">
+                      {t("السلة فارغة — أضف قطعاً من القائمة.", "Panier vide.")}
+                    </p>
+                  ) : (
+                    posCart.map((item) => (
+                      <div key={item.variantId} className="py-2 flex items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0">
+                          <div className="font-semibold truncate">{isAr ? item.nameAr : item.nameFr}</div>
+                          <div className="opacity-70 font-mono tabular-nums">
+                            {item.qty} × {formatDZD(item.unitPrice, lang)}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => removeFromPosCart(item.variantId)}
+                          className="p-1.5 text-red-500 hover:bg-red-500/10 rounded-lg"
+                        >
+                          <LucideIcon name="Trash2" size={14} />
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <div className="pt-3 border-t border-[#A67C37]/20 space-y-1.5 text-xs">
+                  <div className="flex justify-between">
+                    <span className="opacity-70">{t("المجموع الفرعي", "Sous-total")}</span>
+                    <span className="font-mono tabular-nums">{formatDZD(posSubtotal, lang)}</span>
+                  </div>
+                  <div className="flex justify-between font-bold text-sm text-[#A67C37]">
+                    <span>{t("الصافي للدفع", "Net à payer")}</span>
+                    <span className="font-mono tabular-nums">{formatDZD(posNetTotal, lang)}</span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={posCart.length === 0}
+                  onClick={handleCheckoutPos}
+                  className="w-full py-2.5 rounded-xl bg-[#A67C37] hover:bg-[#8F682B] disabled:opacity-40 text-white text-xs font-bold transition-colors"
+                >
+                  {t("تأكيد البيع وإصدار الفاتورة", "Valider la vente & Facturer")}
                 </button>
               </div>
             </div>
           )}
 
-          {activeTab !== "dashboard" && activeTab !== "inventory" && activeTab !== "pos" && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {state.invoices.map((inv: any) => (
-                <div key={inv.id} className="p-4 rounded-2xl border border-[#C8A45D]/25 space-y-2">
-                  <div className="flex justify-between font-mono text-xs">
-                    <span className="font-bold text-[#9E772F]">{inv.id}</span>
-                    <span>{inv.date}</span>
-                  </div>
-                  <div className="text-sm font-bold">{formatDZD(inv.total, lang)}</div>
-                  <button type="button" onClick={() => setPreviewInvoiceId(inv.id)} className="min-h-[40px] px-3 py-1.5 rounded-xl border border-[#C8A45D]/40 text-xs flex items-center gap-1.5">
-                    <LucideIcon name="Printer" size={14} />
-                    <span>{t("معاينة / PDF", "Aperçu / PDF")}</span>
-                  </button>
-                </div>
-              ))}
-            </div>
+          {activeTab === "invoices" && (
+            <InvoicesView
+              state={state}
+              kpis={kpis}
+              lang={lang}
+              t={t}
+              previewInvoiceId={previewInvoiceId}
+              setPreviewInvoiceId={setPreviewInvoiceId}
+              printFormat={printFormat}
+              setPrintFormat={setPrintFormat}
+            />
+          )}
+
+          {activeTab === "payments" && (
+            <PaymentsView
+              state={state}
+              kpis={kpis}
+              lang={lang}
+              t={t}
+              recordInvoicePayment={recordInvoicePayment}
+            />
+          )}
+
+          {activeTab === "customers" && (
+            <CustomersView state={state} kpis={kpis} lang={lang} t={t} addCustomer={addCustomer} />
+          )}
+
+          {activeTab === "finance" && (
+            <FinanceView state={state} kpis={kpis} lang={lang} t={t} addExpense={addExpense} />
+          )}
+
+          {activeTab === "reports" && <ReportsView state={state} kpis={kpis} lang={lang} t={t} />}
+
+          {activeTab === "users" && <UsersRbacView />}
+
+          {activeTab === "settings" && (
+            <SettingsView
+              state={state}
+              kpis={kpis}
+              lang={lang}
+              t={t}
+              authUser={authUser}
+              onOpenLogin={() => {}}
+              onLogout={logout}
+              updateWorkshopSettings={updateWorkshopSettings}
+            />
           )}
         </main>
       </div>
-
-      <nav className="fixed bottom-0 inset-x-0 z-40 md:hidden bg-[#0F0F12] text-[#F5F2EB] border-t border-[#C8A45D]/30 grid grid-cols-5 h-16 px-1">
-        {(["dashboard", "inventory", "production", "pos", "invoices"] as ModuleKey[]).map((key) => {
-          const item = NAV_ITEMS.find((n) => n.key === key)!;
-          return (
-            <button key={key} type="button" onClick={() => setActiveTab(key)} className="flex flex-col items-center justify-center gap-1 text-[10px]">
-              <LucideIcon name={item.icon} size={18} />
-              <span className="truncate">{isAr ? item.ar : item.fr}</span>
-            </button>
-          );
-        })}
-      </nav>
     </div>
   );
 }

@@ -8,6 +8,7 @@ import {
   ASSIGNABLE_EMPLOYEE_ROLES,
   AtelierSessionUser,
   evaluateUserPermission,
+  isPermissionCode,
   PermissionCode,
   ROLE_PERMISSION_PRESETS,
 } from "@/lib/rbac";
@@ -54,6 +55,108 @@ function callerHoldsAllTargetPermissions(
 }
 
 export const dynamic = "force-dynamic";
+
+export async function GET(req: NextRequest) {
+  const rateLimitResponse = enforceRateLimit(req, {
+    namespace: "api:employees:get",
+    maxRequests: 30,
+    windowMs: 10 * 60 * 1000,
+  });
+  if (rateLimitResponse) return rateLimitResponse;
+
+  try {
+    const auth = await requirePermission(req, "employees.manage");
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const caller = auth.user;
+    const admin = createSupabaseServiceRoleClient();
+
+    // Never select internal_auth_email
+    const [profilesRes, membershipsRes, assignmentsRes, rolesRes] = await Promise.all([
+      admin
+        .from("profiles")
+        .select("id, username, full_name, account_type, job_title_ar, job_title_fr, phone, is_active, mfa_enabled, session_version, last_login_at, created_at")
+        .eq("organization_id", caller.organizationId)
+        .order("created_at", { ascending: true }),
+      admin
+        .from("memberships")
+        .select("user_id, is_owner, status")
+        .eq("organization_id", caller.organizationId),
+      admin
+        .from("user_role_assignments")
+        .select("user_id, role_id, custom_permissions_grant, custom_permissions_deny")
+        .eq("organization_id", caller.organizationId),
+      admin
+        .from("roles")
+        .select("id, code, name_ar, name_fr")
+        .eq("organization_id", caller.organizationId)
+        .order("code", { ascending: true }),
+    ]);
+
+    const roles = rolesRes.data || [];
+    const roleMap = new Map(roles.map((r) => [r.id, r]));
+    const membershipMap = new Map((membershipsRes.data || []).map((m) => [m.user_id, m]));
+    const assignmentMap = new Map((assignmentsRes.data || []).map((a) => [a.user_id, a]));
+
+    const employees = (profilesRes.data || []).map((p) => {
+      const membership = membershipMap.get(p.id);
+      const assignment = assignmentMap.get(p.id);
+      const roleRow = assignment ? roleMap.get(assignment.role_id) : undefined;
+      const isOwner = p.account_type === "OWNER" || membership?.is_owner === true;
+      const roleCode = isOwner ? "OWNER_ADMIN" : roleRow?.code || "SALES_CASHIER";
+      const customGrant = (assignment?.custom_permissions_grant || []).filter(isPermissionCode);
+      const customDeny = (assignment?.custom_permissions_deny || []).filter(isPermissionCode);
+      const preset = isOwner ? [...ALL_PERMISSIONS] : ROLE_PERMISSION_PRESETS[roleCode] || [];
+      const effectivePermissions = isOwner
+        ? [...ALL_PERMISSIONS]
+        : ALL_PERMISSIONS.filter(
+            (perm) => !customDeny.includes(perm) && (preset.includes(perm) || customGrant.includes(perm))
+          );
+
+      return {
+        id: p.id,
+        username: p.username,
+        fullName: p.full_name,
+        accountType: p.account_type,
+        isOwner,
+        jobTitleAr: p.job_title_ar || "",
+        jobTitleFr: p.job_title_fr || "",
+        phone: p.phone || "",
+        isActive: p.is_active,
+        membershipStatus: membership?.status || (p.is_active ? "ACTIVE" : "SUSPENDED"),
+        mfaEnabled: p.mfa_enabled,
+        sessionVersion: p.session_version,
+        lastLoginAt: p.last_login_at,
+        createdAt: p.created_at,
+        roleCode,
+        roleNameAr: roleRow?.name_ar || (isOwner ? "المالكة والمديرة العامة" : roleCode),
+        roleNameFr: roleRow?.name_fr || (isOwner ? "Propriétaire & Administratrice" : roleCode),
+        customPermissionsGrant: customGrant,
+        customPermissionsDeny: customDeny,
+        effectivePermissions,
+      };
+    });
+
+    return NextResponse.json({
+      ok: true,
+      employees,
+      roles: roles.map((r) => ({
+        id: r.id,
+        code: r.code,
+        nameAr: r.name_ar,
+        nameFr: r.name_fr,
+        presetPermissions: r.code === "OWNER_ADMIN" ? [...ALL_PERMISSIONS] : ROLE_PERMISSION_PRESETS[r.code] || [],
+      })),
+      permissions: [...ALL_PERMISSIONS],
+    });
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: { code: "SERVER_ERROR", message: "Failed to load employees" } },
+      { status: 500 }
+    );
+  }
+}
 
 export async function POST(req: NextRequest) {
   const rateLimitResponse = enforceRateLimit(req, {

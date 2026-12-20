@@ -235,13 +235,20 @@ export async function POST(req: NextRequest) {
         );
 
     // Stamp current session_version (and MFA verification marker) onto server-only app_metadata
-    await adminClient.auth.admin.updateUserById(profile.id, {
+    const { error: metaErr } = await adminClient.auth.admin.updateUserById(profile.id, {
       app_metadata: {
         ...(authData.user.app_metadata || {}),
         session_version: profile.session_version,
         ...(profile.mfa_enabled ? { mfa_verified_session_version: profile.session_version } : {}),
       },
     });
+    if (metaErr) {
+      await supabase.auth.signOut();
+      return NextResponse.json(
+        { ok: false, error: { code: "SESSION_STAMP_FAILED", message: "Unable to finalize authenticated session" } },
+        { status: 500 }
+      );
+    }
 
     // Clear rate limits on success & record login timestamp + audit log
     clearRateLimitBucket("auth:login:user_ip", userRateKey);

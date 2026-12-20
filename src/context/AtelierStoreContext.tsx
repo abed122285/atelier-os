@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect, useMemo } from "react";
+import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from "react";
 
 export type Language = "ar" | "fr";
 export type ThemeMode = "light" | "dark";
@@ -24,6 +24,13 @@ export function formatDZD(amount: number, lang: Language = "ar"): string {
   return lang === "ar" ? `${formatted} د.ج` : `${formatted} DZD`;
 }
 
+function makeIdempotencyKey(prefix: string): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `${prefix}-${crypto.randomUUID()}`;
+  }
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 export interface MaterialItem {
   id: string;
   code: string;
@@ -37,6 +44,39 @@ export interface MaterialItem {
   color: string;
   supplierId: string;
   location: string;
+}
+
+export interface SupplierItem {
+  id: string;
+  name: string;
+  city: string;
+  phone: string;
+  specialty: string;
+  balance: number;
+}
+
+export interface PurchaseItemRecord {
+  id: string;
+  supplierId: string;
+  date: string;
+  total: number;
+  paid: number;
+  status: string;
+  itemsSummary: string;
+}
+
+export interface ModelItem {
+  id: string;
+  code: string;
+  nameAr: string;
+  nameFr: string;
+  category: string;
+  sizes: string[];
+  laborCost: number;
+  overheadCost: number;
+  retailPrice: number;
+  image: string;
+  bom: Array<{ materialId: string; qtyPerUnit: number; wastePct: number }>;
 }
 
 export interface FinishedProductItem {
@@ -68,8 +108,20 @@ export interface ProductionOrderItem {
   packagingCost: number;
 }
 
+export interface CustomerItem {
+  id: string;
+  name: string;
+  city: string;
+  phone: string;
+  tier: string;
+  measurements: string;
+  totalSpent: number;
+  balance: number;
+}
+
 export interface InvoiceItemRecord {
   id: string;
+  invoiceNumber?: string;
   customerId: string;
   date: string;
   subtotal: number;
@@ -90,182 +142,413 @@ export interface InvoiceItemRecord {
   }>;
 }
 
-const INITIAL_DATE = getAlgiersDateIso();
+export interface ExpenseItem {
+  id: string;
+  date: string;
+  category: string;
+  labelAr: string;
+  labelFr: string;
+  amount: number;
+  method: string;
+}
 
-const DEFAULT_STATE = {
+export interface AuthUserSession {
+  id: string;
+  organizationId?: string;
+  username: string;
+  fullName: string;
+  roleCode: string;
+  accountType: string;
+  permissions: string[];
+  mfaEnabled?: boolean;
+}
+
+const EMPTY_STATE = {
   workshop: {
     name: "دار عفاف الأصلي للأزياء الراقية — Maison AFAF EL ASSLI",
     city: "الجزائر العاصمة — Alger",
     currency: "DZD",
     timezone: "Africa/Algiers",
-    taxId: "NIF 099816004521839",
-    address: "حي حيدرة، الجزائر العاصمة — Hydra, Alger",
+    taxId: "",
+    address: "الجزائر العاصمة — Alger",
   },
-  materials: [
-    { id: "MAT-01", code: "FAB-SLK-01", nameAr: "حرير طبيعي ملكي أسود", nameFr: "Soie Royale Noire", category: "Fabric", unit: "m", stock: 42, minStock: 15, cost: 4800, color: "Noir", supplierId: "SUP-01", location: "RACK-A1" },
-    { id: "MAT-02", code: "FAB-VLV-02", nameAr: "قطيفة حريرية زمردية", nameFr: "Velours de Soie Émeraude", category: "Fabric", unit: "m", stock: 12, minStock: 15, cost: 5600, color: "Émeraude", supplierId: "SUP-01", location: "RACK-A2" },
-    { id: "MAT-03", code: "TRM-GLD-01", nameAr: "خيط فتلة ذهبي حر (قصب)", nameFr: "Fil d'Or Fetla Royal", category: "Embroidery", unit: "bobine", stock: 9, minStock: 12, cost: 3400, color: "Or Métallique", supplierId: "SUP-02", location: "RACK-B1" },
-    { id: "MAT-04", code: "FAB-CRP-04", nameAr: "كريب جورجيت شامبانيا", nameFr: "Crêpe Georgette Champagne", category: "Fabric", unit: "m", stock: 34, minStock: 10, cost: 3100, color: "Champagne", supplierId: "SUP-01", location: "RACK-A3" },
-  ] as MaterialItem[],
-  suppliers: [
-    { id: "SUP-01", name: "دار الحرير الدمشقي — Maison Soie d'Orient", city: "الجزائر العاصمة", phone: "+213 550 18 42 90", specialty: "أقمشة فاخرة وحرير", balance: 85000 },
-    { id: "SUP-02", name: "مؤسسة الفتلة الذهبية التلمسانية", city: "تلمسان", phone: "+213 561 92 10 44", specialty: "لوازم التطريز والفتلة", balance: 42000 },
-  ],
-  purchases: [
-    { id: "PUR-2026-01", supplierId: "SUP-01", date: INITIAL_DATE, total: 245000, paid: 160000, status: "PARTIAL", itemsSummary: "حرير أسود ملكي + قطيفة زمردية" },
-    { id: "PUR-2026-02", supplierId: "SUP-02", date: INITIAL_DATE, total: 92000, paid: 50000, status: "PARTIAL", itemsSummary: "خيط فتلة ذهبي وأحجار كريستال" },
-  ],
-  models: [
-    {
-      id: "MOD-01",
-      code: "MDL-ABY-01",
-      nameAr: "عباية السلطانة عفاف المطرزة بالذهب",
-      nameFr: "Abaya Sultana Afaf Brodée Or",
-      category: "Abaya Couture",
-      sizes: ["S", "M", "L", "XL"],
-      laborCost: 14000,
-      overheadCost: 3500,
-      retailPrice: 58000,
-      image: "/assets/abaya_black.webp",
-      bom: [
-        { materialId: "MAT-01", qtyPerUnit: 3.5, wastePct: 5 },
-        { materialId: "MAT-03", qtyPerUnit: 1.5, wastePct: 3 },
-      ],
-    },
-    {
-      id: "MOD-02",
-      code: "MDL-KRK-02",
-      nameAr: "كراكو عاصمي زمردي بالفتلة الملكية",
-      nameFr: "Karakou Algérois Émeraude Fetla",
-      category: "Karakou",
-      sizes: ["S", "M", "L"],
-      laborCost: 22000,
-      overheadCost: 4500,
-      retailPrice: 95000,
-      image: "/assets/karakou_emerald.webp",
-      bom: [
-        { materialId: "MAT-02", qtyPerUnit: 3.0, wastePct: 6 },
-        { materialId: "MAT-03", qtyPerUnit: 2.5, wastePct: 4 },
-      ],
-    },
-    {
-      id: "MOD-03",
-      code: "MDL-CHP-03",
-      nameAr: "قفطان شامبانيا مطرز باللؤلؤ",
-      nameFr: "Caftan Champagne Perlé",
-      category: "Caftan",
-      sizes: ["M", "L", "XL"],
-      laborCost: 16000,
-      overheadCost: 3200,
-      retailPrice: 68000,
-      image: "/assets/abaya_champagne.webp",
-      bom: [
-        { materialId: "MAT-04", qtyPerUnit: 3.8, wastePct: 5 },
-        { materialId: "MAT-03", qtyPerUnit: 1.2, wastePct: 2 },
-      ],
-    },
-  ],
-  productionOrders: [
-    { id: "PO-01", code: "ORD-2026-01", modelId: "MOD-01", size: "M", color: "Noir & Or", qty: 5, stage: "Embroidery", progress: 65, artisan: "فاطمة الزهراء (Fatima Z.)", dueDate: INITIAL_DATE, totalCost: 198000, packagingCost: 2500 },
-    { id: "PO-02", code: "ORD-2026-02", modelId: "MOD-02", size: "L", color: "Émeraude & Or", qty: 3, stage: "Sewing", progress: 45, artisan: "مريم بن علي (Meriem B.)", dueDate: INITIAL_DATE, totalCost: 162000, packagingCost: 1800 },
-  ] as ProductionOrderItem[],
-  finishedProducts: [
-    { id: "FP-01", code: "SKU-ABY-01-M", modelId: "MOD-01", nameAr: "عباية السلطانة عفاف المطرزة بالذهب", nameFr: "Abaya Sultana Afaf Brodée Or", size: "M", color: "Noir & Or", stock: 6, cost: 39600, price: 58000, image: "/assets/abaya_black.webp" },
-    { id: "FP-02", code: "SKU-KRK-02-M", modelId: "MOD-02", nameAr: "كراكو عاصمي زمردي بالفتلة الملكية", nameFr: "Karakou Algérois Émeraude Fetla", size: "M", color: "Émeraude & Or", stock: 4, cost: 54000, price: 95000, image: "/assets/karakou_emerald.webp" },
-    { id: "FP-03", code: "SKU-CHP-03-L", modelId: "MOD-03", nameAr: "قفطان شامبانيا مطرز باللؤلؤ", nameFr: "Caftan Champagne Perlé", size: "L", color: "Champagne", stock: 5, cost: 36500, price: 68000, image: "/assets/abaya_champagne.webp" },
-  ] as FinishedProductItem[],
-  customers: [
-    { id: "CUST-01", name: "السيدة ياسمين بن عيسى — Yasmine Benaissa", city: "حيدرة، الجزائر", phone: "+213 558 11 22 33", tier: "VIP Couture", measurements: "الصدر 96cm • الخصر 74cm • الطول 148cm", totalSpent: 211000, balance: 25000 },
-    { id: "CUST-02", name: "السيدة أمينة منصوري — Amina Mansouri", city: "وهران", phone: "+213 661 44 88 19", tier: "VIP", measurements: "الصدر 92cm • الخصر 70cm • الطول 145cm", totalSpent: 153000, balance: 0 },
-  ],
-  invoices: [
-    {
-      id: "INV-2026-101",
-      customerId: "CUST-01",
-      date: INITIAL_DATE,
-      subtotal: 153000,
-      discount: 3000,
-      total: 150000,
-      paid: 125000,
-      method: "CIB",
-      status: "PARTIAL",
-      items: [
-        { variantId: "FP-01", code: "SKU-ABY-01-M", nameAr: "عباية السلطانة عفاف المطرزة بالذهب", nameFr: "Abaya Sultana Afaf Brodée Or", size: "M", color: "Noir & Or", qty: 1, unitPrice: 58000 },
-        { variantId: "FP-02", code: "SKU-KRK-02-M", nameAr: "كراكو عاصمي زمردي بالفتلة الملكية", nameFr: "Karakou Algérois Émeraude Fetla", size: "M", color: "Émeraude & Or", qty: 1, unitPrice: 95000 },
-      ],
-    },
-  ] as InvoiceItemRecord[],
-  expenses: [
-    { id: "EXP-01", date: INITIAL_DATE, category: "Rent & Atelier", labelAr: "إيجار ورشة وصالة عرض حيدرة", labelFr: "Loyer Atelier & Showroom Hydra", amount: 85000, method: "BANK" },
-    { id: "EXP-02", date: INITIAL_DATE, category: "Artisans", labelAr: "دفعة أجور الحرفيات والمطرزات", labelFr: "Acompte salaires brodeuses", amount: 64000, method: "CASH" },
-  ],
+  categories: [] as Array<{ id: string; code: string; domain: string; nameAr: string; nameFr: string }>,
+  materials: [] as MaterialItem[],
+  suppliers: [] as SupplierItem[],
+  purchases: [] as PurchaseItemRecord[],
+  models: [] as ModelItem[],
+  productionOrders: [] as ProductionOrderItem[],
+  finishedProducts: [] as FinishedProductItem[],
+  customers: [] as CustomerItem[],
+  invoices: [] as InvoiceItemRecord[],
+  expenses: [] as ExpenseItem[],
 };
 
 const AtelierContext = createContext<any>(null);
 
 export function AtelierStoreProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState(DEFAULT_STATE);
+  const [state, setState] = useState(EMPTY_STATE);
   const [lang, setLang] = useState<Language>("ar");
   const [theme, setTheme] = useState<ThemeMode>("light");
   const [searchQuery, setSearchQuery] = useState("");
   const [syncStatus, setSyncStatus] = useState<"idle" | "syncing" | "synced" | "offline">("idle");
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authUser, setAuthUser] = useState<AuthUserSession | null>(null);
+  const [toastError, setToastError] = useState<string | null>(null);
 
-  useEffect(() => {
-    fetch("/api/atelier")
-      .then((r) => {
-        if (!r.ok) {
-          setSyncStatus("offline");
-          return null;
-        }
-        return r.json();
-      })
-      .then((json) => {
-        if (json?.ok) {
-          setSyncStatus("synced");
-        }
-      })
-      .catch(() => {
+  const clearToastError = useCallback(() => setToastError(null), []);
+
+  const refreshFromServer = useCallback(async () => {
+    try {
+      const meRes = await fetch("/api/auth/me", { cache: "no-store" });
+      if (!meRes.ok) {
+        setAuthUser(null);
+        setState(EMPTY_STATE);
         setSyncStatus("offline");
-      });
+        return;
+      }
+      const meJson = await meRes.json();
+      if (!meJson?.ok || !meJson?.user) {
+        setAuthUser(null);
+        setState(EMPTY_STATE);
+        setSyncStatus("offline");
+        return;
+      }
+      setAuthUser(meJson.user);
+
+      setSyncStatus("syncing");
+      const res = await fetch("/api/atelier", { cache: "no-store" });
+      if (!res.ok) {
+        setSyncStatus("offline");
+        return;
+      }
+      const json = await res.json();
+      if (json?.ok && json?.data) {
+        setSyncStatus("synced");
+        const d = json.data;
+        setState((prev) => ({
+          workshop: d.settings
+            ? {
+                name: d.settings.workshop_name_ar || d.settings.workshop_name_fr || prev.workshop.name,
+                address: d.settings.address_ar || d.settings.address_fr || prev.workshop.address,
+                taxId: d.settings.tax_id_nif || "",
+                city: d.settings.address_fr || prev.workshop.city,
+                currency: d.settings.currency || "DZD",
+                timezone: d.settings.timezone || "Africa/Algiers",
+              }
+            : prev.workshop,
+          categories: Array.isArray(d.categories)
+            ? d.categories.map((c: any) => ({
+                id: c.id,
+                code: c.code,
+                domain: c.domain,
+                nameAr: c.name_ar,
+                nameFr: c.name_fr,
+              }))
+            : [],
+          materials: Array.isArray(d.materials)
+            ? d.materials.map((m: any) => ({
+                id: m.id,
+                code: m.sku || m.id,
+                nameAr: m.name_ar || "",
+                nameFr: m.name_fr || "",
+                category: m.category_id || "",
+                unit: m.unit || "m",
+                stock: Number(m.on_hand_qty ?? 0),
+                minStock: Number(m.min_stock_threshold ?? 0),
+                cost: Number(m.average_cost ?? 0),
+                color: m.color || "",
+                supplierId: m.supplier_id || "",
+                location: m.storage_location || "RACK-A1",
+              }))
+            : [],
+          suppliers: Array.isArray(d.suppliers)
+            ? d.suppliers.map((sup: any) => ({
+                id: sup.id,
+                name: sup.name,
+                city: sup.city || "",
+                phone: sup.phone || "",
+                specialty: sup.notes || "",
+                balance: Number(sup.outstanding_balance ?? 0),
+              }))
+            : [],
+          purchases: Array.isArray(d.purchases)
+            ? d.purchases.map((p: any) => ({
+                id: p.id,
+                supplierId: p.supplier_id,
+                date: p.purchase_date || getAlgiersDateIso(),
+                total: Number(p.total_amount ?? 0),
+                paid: Number(p.paid_amount ?? 0),
+                status: p.payment_status || "UNPAID",
+                itemsSummary: p.notes || p.purchase_number || "",
+              }))
+            : [],
+          models: Array.isArray(d.models)
+            ? d.models.map((mod: any) => ({
+                id: mod.id,
+                code: mod.code,
+                nameAr: mod.name_ar || "",
+                nameFr: mod.name_fr || "",
+                category: mod.category_id || "",
+                sizes: Array.isArray(mod.sizes_available) ? mod.sizes_available : ["S", "M", "L"],
+                laborCost: Number(mod.default_labor_cost ?? 0),
+                overheadCost: Number(mod.default_overhead_cost ?? 0),
+                retailPrice: Number(mod.suggested_selling_price ?? 0),
+                image: mod.cover_image_url || "",
+                bom: [],
+              }))
+            : [],
+          productionOrders: Array.isArray(d.productionOrders)
+            ? d.productionOrders.map((po: any) => ({
+                id: po.id,
+                code: po.order_number || po.id,
+                modelId: po.model_id,
+                size: po.size_label || "M",
+                color: po.color_label || "",
+                qty: Number(po.target_qty ?? 0),
+                stage: po.status === "COMPLETED" ? "Completed" : po.current_stage_code || "Cutting",
+                progress: po.status === "COMPLETED" ? 100 : 50,
+                artisan: po.assigned_artisan || "",
+                dueDate: po.due_date || getAlgiersDateIso(),
+                totalCost: Number(po.total_order_cost ?? 0),
+                packagingCost: Number(po.packaging_cost_total ?? 0),
+              }))
+            : [],
+          finishedProducts: Array.isArray(d.finishedProducts)
+            ? d.finishedProducts.map((fp: any) => ({
+                id: fp.id,
+                code: fp.sku || fp.id,
+                modelId: fp.model_id,
+                nameAr: fp.name_ar || "",
+                nameFr: fp.name_fr || "",
+                size: fp.size_label || "M",
+                color: fp.color_label || "",
+                stock: Number(fp.on_hand_qty ?? 0),
+                cost: Number(fp.unit_cost ?? 0),
+                price: Number(fp.selling_price ?? 0),
+                image: fp.primary_image_url || "",
+              }))
+            : [],
+          customers: Array.isArray(d.customers)
+            ? d.customers.map((c: any) => ({
+                id: c.id,
+                name: c.full_name,
+                city: c.wilaya || c.address || "",
+                phone: c.phone || "",
+                tier: c.tier || "STANDARD",
+                measurements:
+                  typeof c.measurements_json === "string"
+                    ? c.measurements_json
+                    : c.measurements_json && Object.keys(c.measurements_json).length > 0
+                      ? JSON.stringify(c.measurements_json)
+                      : "",
+                totalSpent: Number(c.total_spent ?? 0),
+                balance: Number(c.outstanding_balance ?? 0),
+              }))
+            : [],
+          invoices: Array.isArray(d.invoices)
+            ? d.invoices.map((inv: any) => ({
+                id: inv.id,
+                invoiceNumber: inv.invoice_number,
+                customerId: inv.customer_id || "",
+                date: inv.issue_date || getAlgiersDateIso(),
+                subtotal: Number(inv.subtotal ?? 0),
+                discount: Number(inv.discount_amount ?? 0),
+                total: Number(inv.total_amount ?? 0),
+                paid: Number(inv.paid_amount ?? 0),
+                method: "",
+                status: inv.payment_status || "UNPAID",
+                items: Array.isArray(inv.invoice_items)
+                  ? inv.invoice_items.map((it: any) => ({
+                      variantId: it.finished_product_id || it.id,
+                      code: it.snapshot_sku || "",
+                      nameAr: it.snapshot_name_ar || "",
+                      nameFr: it.snapshot_name_fr || "",
+                      size: it.snapshot_size || "",
+                      color: it.snapshot_color || "",
+                      qty: Number(it.quantity ?? 1),
+                      unitPrice: Number(it.unit_price ?? 0),
+                    }))
+                  : [],
+              }))
+            : [],
+          expenses: Array.isArray(d.expenses)
+            ? d.expenses.map((ex: any) => ({
+                id: ex.id,
+                date: ex.expense_date || getAlgiersDateIso(),
+                category: ex.category_id || "General",
+                labelAr: ex.title_ar || "",
+                labelFr: ex.title_fr || "",
+                amount: Number(ex.amount ?? 0),
+                method: ex.payment_method || "CASH",
+              }))
+            : [],
+        }));
+      }
+    } catch {
+      setSyncStatus("offline");
+    } finally {
+      setAuthLoading(false);
+    }
   }, []);
 
-  const dispatchMutation = async (action: string, payload: Record<string, any>) => {
-    setSyncStatus("syncing");
+  const logout = useCallback(async () => {
     try {
-      await fetch("/api/atelier", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, payload }),
-      });
-    } catch {
-      // Fallback local persistence
-    } finally {
-      setSyncStatus("synced");
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch {}
+    setAuthUser(null);
+    setState(EMPTY_STATE);
+    setSyncStatus("offline");
+  }, []);
+
+  useEffect(() => {
+    refreshFromServer();
+  }, [refreshFromServer]);
+
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.classList.toggle("dark", theme === "dark");
     }
-  };
+  }, [theme]);
+
+  const dispatchMutation = useCallback(
+    async (action: string, payload: Record<string, any>) => {
+      setSyncStatus("syncing");
+      setToastError(null);
+      try {
+        const res = await fetch("/api/atelier", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action, payload }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setToastError(
+            lang === "ar"
+              ? "تعذر حفظ العملية في قاعدة البيانات. تحقق من الصلاحيات أو البيانات المدخلة."
+              : "Impossible d'enregistrer l'opération. Vérifiez vos permissions ou les champs saisis."
+          );
+          setSyncStatus("synced");
+          return { ok: false, data: json };
+        }
+        await refreshFromServer();
+        return { ok: true, data: json };
+      } catch {
+        setToastError(
+          lang === "ar"
+            ? "انقطع الاتصال بالخادم أثناء الحفظ."
+            : "Connexion au serveur interrompue."
+        );
+        setSyncStatus("offline");
+        return { ok: false };
+      }
+    },
+    [lang, refreshFromServer]
+  );
 
   const addMaterial = async (mat: Omit<MaterialItem, "id">) => {
-    const newMat: MaterialItem = { ...mat, id: `MAT-${Date.now()}` };
-    setState((prev) => ({ ...prev, materials: [newMat, ...prev.materials] }));
-    await dispatchMutation("CREATE_MATERIAL", newMat);
+    await dispatchMutation("CREATE_MATERIAL", {
+      sku: mat.code,
+      nameAr: mat.nameAr,
+      nameFr: mat.nameFr || mat.nameAr,
+      categoryId: mat.category || "MATERIAL",
+      supplierId: mat.supplierId || null,
+      color: mat.color || undefined,
+      unit: mat.unit || "m",
+      openingQty: Number(mat.stock) || 0,
+      minStockThreshold: Number(mat.minStock) || 0,
+      unitCost: Number(mat.cost) || 0,
+      storageLocation: mat.location || "RACK-A1",
+    });
   };
 
   const updateMaterial = async (mat: MaterialItem) => {
-    setState((prev) => ({
-      ...prev,
-      materials: prev.materials.map((m) => (m.id === mat.id ? mat : m)),
-    }));
-    await dispatchMutation("UPDATE_MATERIAL", mat);
+    await dispatchMutation("UPDATE_MATERIAL", {
+      id: mat.id,
+      sku: mat.code,
+      nameAr: mat.nameAr,
+      nameFr: mat.nameFr || mat.nameAr,
+      categoryId: mat.category || undefined,
+      supplierId: mat.supplierId || null,
+      color: mat.color || undefined,
+      unit: mat.unit,
+      minStockThreshold: Number(mat.minStock) || 0,
+      storageLocation: mat.location || "RACK-A1",
+    });
   };
 
   const adjustStock = async (materialId: string, delta: number, reason: string) => {
-    setState((prev) => ({
-      ...prev,
-      materials: prev.materials.map((m) =>
-        m.id === materialId ? { ...m, stock: Math.max(0, Number((m.stock + delta).toFixed(2))) } : m
-      ),
-    }));
-    await dispatchMutation("ADJUST_MATERIAL_STOCK", { materialId, deltaQty: delta, reason });
+    const qty = Math.abs(Number(delta) || 0);
+    if (qty <= 0) return;
+    await dispatchMutation("ADJUST_MATERIAL_STOCK", {
+      materialId,
+      direction: delta >= 0 ? "IN" : "OUT",
+      quantity: qty,
+      reason: reason || "Manual atelier adjustment",
+      idempotencyKey: makeIdempotencyKey("adj"),
+    });
+  };
+
+  const addSupplier = async (sup: { name: string; city: string; phone: string; specialty: string }) => {
+    await dispatchMutation("CREATE_SUPPLIER", {
+      name: sup.name,
+      phone: sup.phone,
+      city: sup.city || "Alger",
+      notes: sup.specialty || undefined,
+    });
+  };
+
+  const addPurchase = async (p: {
+    supplierId: string;
+    itemsSummary: string;
+    total: number;
+    paid: number;
+    materialId?: string;
+    quantity?: number;
+  }) => {
+    const matId = p.materialId || state.materials[0]?.id;
+    if (!matId) {
+      setToastError(
+        lang === "ar"
+          ? "أضف مادة أولية واحدة على الأقل قبل تسجيل فاتورة شراء."
+          : "Ajoutez au moins une matière première avant d'enregistrer un achat."
+      );
+      return;
+    }
+    const qty = Math.max(1, Number(p.quantity) || 1);
+    const unitPrice = Number((Number(p.total) / qty).toFixed(2));
+    await dispatchMutation("CREATE_AND_RECEIVE_PURCHASE", {
+      supplierId: p.supplierId,
+      purchaseDate: getAlgiersDateIso(),
+      paymentMethod: "CASH",
+      paidAmount: Number(p.paid) || 0,
+      receiveImmediately: true,
+      notes: p.itemsSummary || undefined,
+      idempotencyKey: makeIdempotencyKey("pur"),
+      items: [{ materialId: matId, orderedQty: qty, unitPrice, discountAmount: 0 }],
+    });
+  };
+
+  const addModel = async (mod: any) => {
+    await dispatchMutation("CREATE_MODEL_WITH_BOM", {
+      code: mod.code,
+      nameAr: mod.nameAr,
+      nameFr: mod.nameFr || mod.nameAr,
+      categoryId: mod.category || "MODEL",
+      availableColors: Array.isArray(mod.colors) && mod.colors.length > 0 ? mod.colors : ["Noir"],
+      availableSizes: Array.isArray(mod.sizes) && mod.sizes.length > 0 ? mod.sizes : ["S", "M", "L"],
+      expectedProductionHours: Number(mod.expectedProductionHours) || 6,
+      estimatedLaborCost: Number(mod.laborCost) || 0,
+      defaultSellingPrice: Number(mod.retailPrice) || 0,
+      primaryImageUrl: mod.image || null,
+      bomLines: Array.isArray(mod.bom)
+        ? mod.bom.map((b: any) => ({
+            materialId: b.materialId,
+            quantityPerUnit: Number(b.qtyPerUnit) || 1,
+            wastagePercent: Number(b.wastePct) || 0,
+          }))
+        : [],
+    });
   };
 
   const createProductionOrder = async (orderInput: {
@@ -277,43 +560,30 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
     dueDate: string;
     packagingCost: number;
   }) => {
-    const model = state.models.find((m) => m.id === orderInput.modelId);
-    if (!model) return;
-    const totalCost = (model.laborCost + model.overheadCost) * orderInput.qty + orderInput.packagingCost;
-    const newOrder: ProductionOrderItem = {
-      id: `PO-${Date.now()}`,
-      code: `ORD-2026-0${state.productionOrders.length + 1}`,
+    await dispatchMutation("CREATE_PRODUCTION_ORDER", {
       modelId: orderInput.modelId,
-      size: orderInput.size,
-      color: orderInput.color,
-      qty: orderInput.qty,
-      stage: "Cutting",
-      progress: 20,
-      artisan: orderInput.artisan,
-      dueDate: orderInput.dueDate,
-      totalCost,
-      packagingCost: orderInput.packagingCost,
-    };
-    setState((prev) => ({
-      ...prev,
-      productionOrders: [newOrder, ...prev.productionOrders],
-    }));
-    await dispatchMutation("CREATE_PRODUCTION_ORDER", newOrder);
+      color: orderInput.color || "Noir",
+      size: orderInput.size || "M",
+      requestedQty: Math.max(1, Number(orderInput.qty) || 1),
+      expectedCompletionDate: orderInput.dueDate || getAlgiersDateIso(),
+      assignedNotes: orderInput.artisan || undefined,
+      idempotencyKey: makeIdempotencyKey("po"),
+    });
   };
 
   const advanceProductionStage = async (orderId: string) => {
-    const stages = ["Cutting", "Sewing", "Embroidery", "QC", "Completed"];
-    setState((prev) => ({
-      ...prev,
-      productionOrders: prev.productionOrders.map((po) => {
-        if (po.id !== orderId) return po;
-        const idx = stages.indexOf(po.stage);
-        const nextStage = stages[Math.min(stages.length - 1, idx + 1)];
-        const nextProg = nextStage === "Completed" ? 100 : Math.min(95, po.progress + 25);
-        return { ...po, stage: nextStage, progress: nextProg };
-      }),
-    }));
-    await dispatchMutation("COMPLETE_PRODUCTION_ORDER", { orderId });
+    const order = state.productionOrders.find((p) => p.id === orderId);
+    if (!order) return;
+    await dispatchMutation("COMPLETE_PRODUCTION_ORDER", {
+      productionOrderId: orderId,
+      producedQty: order.qty,
+      acceptedQty: order.qty,
+      rejectedQty: 0,
+      actualLaborCost: order.totalCost || 0,
+      overheadCost: 0,
+      packagingCost: order.packagingCost || 0,
+      idempotencyKey: makeIdempotencyKey("poc"),
+    });
   };
 
   const completeSale = async (saleInput: {
@@ -323,42 +593,44 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
     paidAmount: number;
     method: string;
   }) => {
-    const subtotal = saleInput.items.reduce((a, b) => a + b.qty * b.unitPrice, 0);
-    const total = Math.max(0, subtotal - saleInput.discount);
-    const paid = Math.min(total, saleInput.paidAmount);
-    const inv: InvoiceItemRecord = {
-      id: `INV-2026-${102 + state.invoices.length}`,
-      customerId: saleInput.customerId,
-      date: getAlgiersDateIso(),
-      subtotal,
-      discount: saleInput.discount,
-      total,
-      paid,
-      method: saleInput.method,
-      status: paid >= total ? "PAID" : "PARTIAL",
-      items: saleInput.items,
-    };
-    setState((prev) => ({
-      ...prev,
-      invoices: [inv, ...prev.invoices],
-      finishedProducts: prev.finishedProducts.map((fp) => {
-        const sold = saleInput.items.find((i) => i.variantId === fp.id);
-        return sold ? { ...fp, stock: Math.max(0, fp.stock - sold.qty) } : fp;
-      }),
-    }));
-    await dispatchMutation("CREATE_POS_SALE", inv);
+    await dispatchMutation("CREATE_POS_SALE", {
+      customerId: saleInput.customerId || null,
+      paymentMethod: saleInput.method || "CASH",
+      orderDiscount: Number(saleInput.discount) || 0,
+      amountReceived: Number(saleInput.paidAmount) || 0,
+      idempotencyKey: makeIdempotencyKey("sale"),
+      items: saleInput.items.map((it) => ({
+        finishedProductId: it.variantId,
+        quantity: it.qty,
+        lineDiscount: 0,
+      })),
+    });
   };
 
   const recordInvoicePayment = async (invoiceId: string, amount: number, method: string) => {
-    setState((prev) => ({
-      ...prev,
-      invoices: prev.invoices.map((inv) => {
-        if (inv.id !== invoiceId) return inv;
-        const newPaid = Math.min(inv.total, inv.paid + amount);
-        return { ...inv, paid: newPaid, status: newPaid >= inv.total ? "PAID" : "PARTIAL" };
-      }),
-    }));
-    await dispatchMutation("RECORD_PAYMENT", { invoiceId, amount, method });
+    await dispatchMutation("RECORD_PAYMENT", {
+      invoiceId,
+      amount: Number(amount) || 0,
+      paymentMethod: method || "CASH",
+      paymentDate: getAlgiersDateIso(),
+      idempotencyKey: makeIdempotencyKey("pay"),
+    });
+  };
+
+  const addCustomer = async (cust: {
+    name: string;
+    city: string;
+    phone: string;
+    tier: string;
+    measurements: string;
+  }) => {
+    await dispatchMutation("CREATE_CUSTOMER", {
+      fullName: cust.name,
+      phone: cust.phone,
+      wilaya: cust.city || "Alger",
+      measurements: cust.measurements ? { notes: cust.measurements } : {},
+      notes: cust.tier || undefined,
+    });
   };
 
   const addExpense = async (exp: {
@@ -368,9 +640,24 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
     amount: number;
     method: string;
   }) => {
-    const newExp = { id: `EXP-${Date.now()}`, date: getAlgiersDateIso(), ...exp };
-    setState((prev) => ({ ...prev, expenses: [newExp, ...prev.expenses] }));
-    await dispatchMutation("RECORD_EXPENSE", newExp);
+    await dispatchMutation("RECORD_EXPENSE", {
+      categoryId: exp.category || "EXPENSE",
+      titleAr: exp.labelAr,
+      titleFr: exp.labelFr || exp.labelAr,
+      amount: Number(exp.amount) || 0,
+      paymentMethod: exp.method || "CASH",
+      expenseDate: getAlgiersDateIso(),
+      idempotencyKey: makeIdempotencyKey("exp"),
+    });
+  };
+
+  const updateWorkshopSettings = async (patch: { name?: string; address?: string; taxId?: string }) => {
+    await dispatchMutation("UPDATE_WORKSHOP_SETTINGS", {
+      workshopNameAr: patch.name,
+      workshopNameFr: patch.name,
+      addressAr: patch.address,
+      addressFr: patch.address,
+    });
   };
 
   const kpis = useMemo(() => {
@@ -409,6 +696,9 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
         searchQuery,
         setSearchQuery,
         syncStatus,
+        authLoading,
+        toastError,
+        clearToastError,
         kpis,
         dispatchMutation,
         addMaterial,
@@ -419,6 +709,15 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
         completeSale,
         recordInvoicePayment,
         addExpense,
+        authUser,
+        setAuthUser,
+        logout,
+        refreshFromServer,
+        addSupplier,
+        addPurchase,
+        addModel,
+        addCustomer,
+        updateWorkshopSettings,
       }}
     >
       {children}
