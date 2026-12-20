@@ -525,7 +525,7 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
       receiveImmediately: true,
       notes: p.itemsSummary || undefined,
       idempotencyKey: makeIdempotencyKey("pur"),
-      items: [{ materialId: matId, orderedQty: qty, unitPrice, discountAmount: 0 }],
+      items: [{ materialId: matId, orderedQty: qty, receivedQty: qty, unitPrice, discountAmount: 0 }],
     });
   };
 
@@ -541,7 +541,7 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
       estimatedLaborCost: Number(mod.laborCost) || 0,
       defaultSellingPrice: Number(mod.retailPrice) || 0,
       primaryImageUrl: mod.image || null,
-      bomLines: Array.isArray(mod.bom)
+      bomItems: Array.isArray(mod.bom)
         ? mod.bom.map((b: any) => ({
             materialId: b.materialId,
             quantityPerUnit: Number(b.qtyPerUnit) || 1,
@@ -565,6 +565,7 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
       color: orderInput.color || "Noir",
       size: orderInput.size || "M",
       requestedQty: Math.max(1, Number(orderInput.qty) || 1),
+      plannedStartDate: getAlgiersDateIso(),
       expectedCompletionDate: orderInput.dueDate || getAlgiersDateIso(),
       assignedNotes: orderInput.artisan || undefined,
       idempotencyKey: makeIdempotencyKey("po"),
@@ -579,9 +580,8 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
       producedQty: order.qty,
       acceptedQty: order.qty,
       rejectedQty: 0,
-      actualLaborCost: order.totalCost || 0,
-      overheadCost: 0,
-      packagingCost: order.packagingCost || 0,
+      wastePercent: 0,
+      directLaborCost: order.totalCost || 0,
       idempotencyKey: makeIdempotencyKey("poc"),
     });
   };
@@ -594,10 +594,11 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
     method: string;
   }) => {
     await dispatchMutation("CREATE_POS_SALE", {
-      customerId: saleInput.customerId || null,
+      customerId: saleInput.customerId || "WALKIN",
       paymentMethod: saleInput.method || "CASH",
-      orderDiscount: Number(saleInput.discount) || 0,
+      orderDiscountAmount: Number(saleInput.discount) || 0,
       amountReceived: Number(saleInput.paidAmount) || 0,
+      dueDate: getAlgiersDateIso(),
       idempotencyKey: makeIdempotencyKey("sale"),
       items: saleInput.items.map((it) => ({
         finishedProductId: it.variantId,

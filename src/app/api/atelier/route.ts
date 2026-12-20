@@ -408,7 +408,6 @@ export async function POST(request: NextRequest) {
             ...(categoryId !== undefined ? { category_id: categoryId } : {}),
             ...(supplierId !== undefined ? { supplier_id: supplierId } : {}),
             ...(parsed.unit !== undefined ? { unit: parsed.unit } : {}),
-            ...(parsed.color !== undefined ? { color: parsed.color } : {}),
             ...(parsed.minStockThreshold !== undefined
               ? { min_stock_threshold: roundQty(parsed.minStockThreshold) }
               : {}),
@@ -776,7 +775,7 @@ export async function POST(request: NextRequest) {
           );
         }
 
-        if (parsed.bomLines.length > 0) {
+        if (parsed.bomItems.length > 0) {
           const { data: bom } = await admin
             .from("bill_of_materials")
             .insert({
@@ -790,7 +789,7 @@ export async function POST(request: NextRequest) {
 
           if (bom) {
             await admin.from("bill_of_material_items").insert(
-              parsed.bomLines.map((line) => ({
+              parsed.bomItems.map((line) => ({
                 bom_id: bom.id,
                 material_id: line.materialId,
                 quantity_per_unit: roundQty(line.quantityPerUnit),
@@ -931,9 +930,9 @@ export async function POST(request: NextRequest) {
 
         const totalOrderCost = roundMoney(
           Number(order.material_cost_total ?? 0) +
-            roundMoney(parsed.actualLaborCost) +
-            roundMoney(parsed.overheadCost) +
-            roundMoney(parsed.packagingCost)
+            roundMoney(parsed.directLaborCost) +
+            Number(order.overhead_cost_total ?? 0) +
+            Number(order.packaging_cost_total ?? 0)
         );
         const unitCost = parsed.acceptedQty > 0 ? roundMoney(totalOrderCost / parsed.acceptedQty) : 0;
 
@@ -1009,9 +1008,7 @@ export async function POST(request: NextRequest) {
             completed_qty: parsed.producedQty,
             accepted_qty: parsed.acceptedQty,
             rejected_qty: parsed.rejectedQty,
-            labor_cost_total: roundMoney(parsed.actualLaborCost),
-            overhead_cost_total: roundMoney(parsed.overheadCost),
-            packaging_cost_total: roundMoney(parsed.packagingCost),
+            labor_cost_total: roundMoney(parsed.directLaborCost),
             total_order_cost: totalOrderCost,
             unit_production_cost: unitCost,
             completed_at: new Date().toISOString(),
@@ -1069,15 +1066,16 @@ export async function POST(request: NextRequest) {
         }
 
         subtotal = roundMoney(subtotal);
-        const discountAmount = roundMoney(parsed.orderDiscount || 0);
+        const discountAmount = roundMoney(parsed.orderDiscountAmount || 0);
         const totalAmount = roundMoney(Math.max(0, subtotal - discountAmount));
         const paidAmount = roundMoney(Math.min(totalAmount, parsed.amountReceived || 0));
         const remainingBalance = roundMoney(Math.max(0, totalAmount - paidAmount));
         const paymentStatus = calculateInvoicePaymentStatus({
           totalAmount,
           paidAmount,
-          dueDate: parsed.dueDate,
-        }).status;
+          refundedAmount: 0,
+          dueDateIso: parsed.dueDate || getAlgiersCurrentDateIso(),
+        }).paymentStatus;
 
         const customerId = parsed.customerId && UUID_RE.test(parsed.customerId) ? parsed.customerId : null;
         const saleNumber = makeDocCode("VTE");
@@ -1312,8 +1310,9 @@ export async function POST(request: NextRequest) {
         const nextStatus = calculateInvoicePaymentStatus({
           totalAmount: Number(inv.total_amount ?? 0),
           paidAmount: nextPaid,
-          dueDate: inv.due_date ?? undefined,
-        }).status;
+          refundedAmount: 0,
+          dueDateIso: inv.due_date || getAlgiersCurrentDateIso(),
+        }).paymentStatus;
 
         await admin
           .from("invoices")
