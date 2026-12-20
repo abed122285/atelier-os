@@ -1,9 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import { formatDZD, Language } from "@/context/AtelierStoreContext";
+import { AuthUserSession, formatDZD, Language } from "@/context/AtelierStoreContext";
 import { LucideIcon } from "@/components/icons/LucideIcons";
-import { AuthSessionSummary } from "@/components/AuthLoginModal";
 
 interface CommercialSharedProps {
   state: any;
@@ -387,7 +386,7 @@ export function SettingsView({
   updateWorkshopSettings,
 }: CommercialSharedProps & {
   syncStatus: string;
-  authUser: AuthSessionSummary | null;
+  authUser: AuthUserSession | null;
   onOpenLogin: () => void;
   onLogout: () => void;
   updateWorkshopSettings: (patch: any) => void;
