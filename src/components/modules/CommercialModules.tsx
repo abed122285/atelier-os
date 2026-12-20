@@ -171,11 +171,11 @@ export function PaymentsView({
                     <option value="CASH">CASH</option>
                     <option value="CIB">CIB</option>
                     <option value="BARIDIMOB">BaridiMob</option>
-                    <option value="BANK">Virement</option>
+                    <option value="BANK_TRANSFER">Virement</option>
                   </select>
                   <button
                     type="button"
-                    onClick={() => recordInvoicePayment(inv.id, payAmount[inv.id] ?? remaining, method)}
+                    onClick={() => recordInvoicePayment(inv.id, payAmount[inv.id] ?? remaining, methods[inv.id] || "CASH")}
                     className="flex-1 py-2 px-3 rounded-xl bg-[#9E772F] text-white font-bold"
                   >
                     {t("تسجيل دفعة", "Encaisser")}
@@ -262,7 +262,7 @@ export function FinanceView({
   const [labelAr, setLabelAr] = useState("");
   const [category, setCategory] = useState("Atelier");
   const [amount, setAmount] = useState(15000);
-  const [methods, setMethods] = useState<Record<string, string>>({});
+  const [method, setMethod] = useState("CASH");
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
@@ -293,9 +293,9 @@ export function FinanceView({
         <input placeholder={t("الفئة", "Catégorie")} value={category} onChange={(e) => setCategory(e.target.value)} className="px-3 py-2 rounded-xl border border-[#C8A45D]/30 bg-transparent" />
         <input type="number" min={1} value={amount} onChange={(e) => setAmount(Number(e.target.value))} className="px-3 py-2 rounded-xl border border-[#C8A45D]/30 bg-transparent font-mono" />
         <div className="flex gap-2">
-          <select value={methods[inv.id] || "CASH"} onChange={(e) => setMethods((m) => ({ ...m, [inv.id]: e.target.value }))} className="px-2 py-2 rounded-xl border border-[#C8A45D]/30 bg-transparent">
+          <select value={method} onChange={(e) => setMethod(e.target.value)} className="px-2 py-2 rounded-xl border border-[#C8A45D]/30 bg-transparent">
             <option value="CASH">CASH</option>
-            <option value="BANK">BANK</option>
+            <option value="BANK_TRANSFER">BANK</option>
           </select>
           <button type="submit" className="flex-1 py-2 rounded-xl bg-[#9E772F] text-white font-bold">{t("تسجيل", "Ajouter")}</button>
         </div>
