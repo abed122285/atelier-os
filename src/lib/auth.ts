@@ -5,7 +5,6 @@ import {
   ALL_PERMISSIONS,
   AtelierSessionUser,
   evaluateAnyUserPermission,
-  evaluateUserPermission,
   isPermissionCode,
   PermissionCode,
   ROLE_PERMISSION_PRESETS,
@@ -30,6 +29,25 @@ function decodeBase32(input: string): Buffer {
     }
   }
   return Buffer.from(output);
+}
+
+/**
+ * Extracts `session_id` from a Supabase JWT ONLY after the token has been verified
+ * server-side via `supabase.auth.getUser()` or `signInWithPassword()`.
+ */
+export function extractVerifiedJwtSessionId(accessToken?: string | null): string | null {
+  if (!accessToken) return null;
+  const parts = accessToken.split(".");
+  if (parts.length !== 3) return null;
+  try {
+    const payloadJson = Buffer.from(parts[1], "base64url").toString("utf8");
+    const payload = JSON.parse(payloadJson) as { session_id?: unknown };
+    return typeof payload.session_id === "string" && payload.session_id.length > 0
+      ? payload.session_id
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -69,7 +87,7 @@ export function verifyRfc6238Totp(secretBase32: string, code: string, nowMs: num
 
 export type AuthVerificationResult =
   | { ok: true; user: AtelierSessionUser }
-  | { ok: false; status: 401 | 403; code: string; message: string };
+  | { ok: false; status: 401 | 403 | 500; code: string; message: string };
 
 /**
  * Resolves and verifies the current authenticated user from the server-side Supabase session
@@ -79,6 +97,19 @@ export type AuthVerificationResult =
 export async function getAuthenticatedSessionUser(
   req?: Request | NextRequest
 ): Promise<AuthVerificationResult> {
+  if (
+    !process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ||
+    !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() ||
+    !process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
+  ) {
+    return {
+      ok: false,
+      status: 500,
+      code: "AUTH_CONFIG_ERROR",
+      message: "Authentication service configuration is incomplete",
+    };
+  }
+
   try {
     const supabase = createSupabaseServerClient();
     const bearerHeader = req?.headers.get("authorization");
@@ -92,7 +123,27 @@ export async function getAuthenticatedSessionUser(
       error: authError,
     } = bearerToken ? await supabase.auth.getUser(bearerToken) : await supabase.auth.getUser();
 
-    if (authError || !authUser) {
+    if (authError) {
+      const errStatus = typeof (authError as { status?: unknown }).status === "number"
+        ? (authError as { status: number }).status
+        : 401;
+      if (errStatus >= 500) {
+        return {
+          ok: false,
+          status: 500,
+          code: "AUTH_BACKEND_ERROR",
+          message: "Authentication provider temporarily unavailable",
+        };
+      }
+      return {
+        ok: false,
+        status: 401,
+        code: "UNAUTHENTICATED",
+        message: "Valid server-side authentication session is required",
+      };
+    }
+
+    if (!authUser) {
       return {
         ok: false,
         status: 401,
@@ -103,13 +154,22 @@ export async function getAuthenticatedSessionUser(
 
     const admin = createSupabaseServiceRoleClient();
 
-    const { data: profile } = await admin
+    const { data: profile, error: profileErr } = await admin
       .from("profiles")
       .select(
         "id, organization_id, username, full_name, account_type, is_active, mfa_enabled, session_version"
       )
       .eq("id", authUser.id)
       .maybeSingle();
+
+    if (profileErr) {
+      return {
+        ok: false,
+        status: 500,
+        code: "AUTH_BACKEND_ERROR",
+        message: "Unable to load user profile",
+      };
+    }
 
     if (!profile || !profile.is_active) {
       return {
@@ -120,10 +180,10 @@ export async function getAuthenticatedSessionUser(
       };
     }
 
-    // Enforce session_version revocation if recorded in user metadata
+    // Fail closed if session_version claim is missing or does not match database
     const tokenSessionVersion = authUser.app_metadata?.session_version;
     if (
-      typeof tokenSessionVersion === "number" &&
+      typeof tokenSessionVersion !== "number" ||
       tokenSessionVersion !== profile.session_version
     ) {
       return {
@@ -135,12 +195,21 @@ export async function getAuthenticatedSessionUser(
     }
 
     // Enforce active membership in the organization
-    const { data: membership } = await admin
+    const { data: membership, error: membershipErr } = await admin
       .from("memberships")
       .select("status, is_owner")
       .eq("organization_id", profile.organization_id)
       .eq("user_id", profile.id)
       .maybeSingle();
+
+    if (membershipErr) {
+      return {
+        ok: false,
+        status: 500,
+        code: "AUTH_BACKEND_ERROR",
+        message: "Unable to verify organization membership",
+      };
+    }
 
     if (!membership || membership.status !== "ACTIVE") {
       return {
@@ -151,14 +220,28 @@ export async function getAuthenticatedSessionUser(
       };
     }
 
-    // Enforce MFA assurance when mfa_enabled is true on the profile
+    // Enforce MFA assurance when mfa_enabled is true on the profile.
+    // Either native Supabase aal2 OR a session_id-bound fallback verification marker must match.
     if (profile.mfa_enabled) {
-      const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-      const metadataMfaVerifiedVersion = authUser.app_metadata?.mfa_verified_session_version;
+      const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel(bearerToken);
       const isAal2 = aalData?.currentLevel === "aal2";
-      const isMetadataVerified = metadataMfaVerifiedVersion === profile.session_version;
+      let isSessionBoundVerified = false;
 
-      if (!isAal2 && !isMetadataVerified) {
+      if (!isAal2) {
+        const activeToken =
+          bearerToken || (await supabase.auth.getSession()).data.session?.access_token;
+        const currentSessionId = extractVerifiedJwtSessionId(activeToken);
+        const verifiedSessionId = authUser.app_metadata?.mfa_verified_session_id;
+        const verifiedSessionVersion = authUser.app_metadata?.mfa_verified_session_version;
+
+        isSessionBoundVerified =
+          typeof currentSessionId === "string" &&
+          currentSessionId.length > 0 &&
+          verifiedSessionId === currentSessionId &&
+          verifiedSessionVersion === profile.session_version;
+      }
+
+      if (!isAal2 && !isSessionBoundVerified) {
         return {
           ok: false,
           status: 401,
@@ -174,20 +257,38 @@ export async function getAuthenticatedSessionUser(
     let customDeny: PermissionCode[] = [];
 
     if (!isOwner) {
-      const { data: assignment } = await admin
+      const { data: assignment, error: assignErr } = await admin
         .from("user_role_assignments")
         .select("role_id, custom_permissions_grant, custom_permissions_deny")
         .eq("organization_id", profile.organization_id)
         .eq("user_id", profile.id)
         .maybeSingle();
 
+      if (assignErr) {
+        return {
+          ok: false,
+          status: 500,
+          code: "AUTH_BACKEND_ERROR",
+          message: "Unable to load role assignment",
+        };
+      }
+
       if (assignment) {
-        const { data: roleRow } = await admin
+        const { data: roleRow, error: roleErr } = await admin
           .from("roles")
           .select("code")
           .eq("id", assignment.role_id)
           .eq("organization_id", profile.organization_id)
           .maybeSingle();
+
+        if (roleErr) {
+          return {
+            ok: false,
+            status: 500,
+            code: "AUTH_BACKEND_ERROR",
+            message: "Unable to load role definition",
+          };
+        }
 
         if (roleRow?.code) {
           roleCode = roleRow.code;
@@ -228,9 +329,9 @@ export async function getAuthenticatedSessionUser(
   } catch {
     return {
       ok: false,
-      status: 401,
-      code: "AUTH_VERIFICATION_FAILED",
-      message: "Unable to verify authentication session",
+      status: 500,
+      code: "AUTH_BACKEND_ERROR",
+      message: "Unable to verify authentication session due to server error",
     };
   }
 }

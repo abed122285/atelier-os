@@ -10,6 +10,8 @@ export interface StoredMediaAsset {
   fileName: string;
   mimeType: string;
   sizeBytes: number;
+  storageBucket: string;
+  storagePath: string;
 }
 
 const MIME_TO_SAFE_EXT: Record<string, string> = {
@@ -58,7 +60,7 @@ export function verifyImageMagicBytes(buf: Uint8Array, declaredMime: string): bo
 
 export interface StorageProvider {
   uploadImage(fileBuffer: Buffer, categoryFolder: string, mimeType: string): Promise<StoredMediaAsset>;
-  deleteImage(url: string): Promise<void>;
+  deleteImage(storagePath: string): Promise<void>;
 }
 
 /**
@@ -77,7 +79,7 @@ export class SupabaseStorageProvider implements StorageProvider {
     categoryFolder: string,
     mimeType: string
   ): Promise<StoredMediaAsset> {
-    if (!ALLOWED_IMAGE_MIME_TYPES.includes(mimeType as any)) {
+    if (!ALLOWED_IMAGE_MIME_TYPES.includes(mimeType as (typeof ALLOWED_IMAGE_MIME_TYPES)[number])) {
       throw new Error("Unsupported image format. Allowed: JPG, PNG, WebP.");
     }
     if (fileBuffer.byteLength > MAX_IMAGE_SIZE_BYTES) {
@@ -92,7 +94,12 @@ export class SupabaseStorageProvider implements StorageProvider {
       throw new Error("Unsupported image MIME type.");
     }
 
-    const safeCategory = categoryFolder.replace(/[^a-z0-9_-]/gi, "").toLowerCase() || "general";
+    const safeCategory =
+      categoryFolder
+        .split("/")
+        .map((seg) => seg.replace(/[^a-z0-9_-]/gi, "").toLowerCase())
+        .filter(Boolean)
+        .join("/") || "general";
     // Extension is derived strictly from the verified MIME type, never from user filename
     const generatedFileName = `${Date.now()}-${crypto.randomUUID()}${safeExt}`;
     const objectPath = `${safeCategory}/${generatedFileName}`;
@@ -107,44 +114,58 @@ export class SupabaseStorageProvider implements StorageProvider {
           upsert: false,
         });
 
-      if (uploadErr && process.env.NODE_ENV === "production") {
+      if (uploadErr) {
         throw new Error(`Supabase Storage upload failed: ${uploadErr.message}`);
       }
-      if (!uploadErr) {
-        const { data: signedData } = await admin.storage
-          .from(this.bucketName)
-          .createSignedUrl(objectPath, 60 * 60 * 24 * 7); // 7-day signed URL
-        const signedUrl = signedData?.signedUrl || `/storage/${this.bucketName}/${objectPath}`;
-        return {
-          url: signedUrl,
-          publicUrl: signedUrl,
-          fileName: generatedFileName,
-          mimeType,
-          sizeBytes: fileBuffer.byteLength,
-        };
+
+      const { data: signedData, error: signErr } = await admin.storage
+        .from(this.bucketName)
+        .createSignedUrl(objectPath, 60 * 60 * 24 * 7); // 7-day signed URL
+
+      if (signErr || !signedData?.signedUrl) {
+        await admin.storage.from(this.bucketName).remove([objectPath]).catch(() => undefined);
+        throw new Error("Failed to generate signed URL for uploaded image.");
       }
+
+      return {
+        url: signedData.signedUrl,
+        publicUrl: signedData.signedUrl,
+        fileName: generatedFileName,
+        mimeType,
+        sizeBytes: fileBuffer.byteLength,
+        storageBucket: this.bucketName,
+        storagePath: objectPath,
+      };
     }
 
-    // Fallback for local/offline testing: write to non-public /tmp directory with strict extension
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("Supabase Storage is not configured in production.");
+    }
+
+    // Fallback strictly for local/offline dev tests (never in production)
     const fallbackDir = path.join(process.env.TMPDIR || "/tmp", "atelier-uploads", safeCategory);
     await fs.mkdir(fallbackDir, { recursive: true });
     const fullPath = path.join(fallbackDir, generatedFileName);
     await fs.writeFile(fullPath, fileBuffer);
 
-    const safeUrl = `/api/media/${safeCategory}/${generatedFileName}`;
     return {
-      url: safeUrl,
-      publicUrl: safeUrl,
+      url: `file://${fullPath}`,
+      publicUrl: `file://${fullPath}`,
       fileName: generatedFileName,
       mimeType,
       sizeBytes: fileBuffer.byteLength,
+      storageBucket: "local-tmp",
+      storagePath: objectPath,
     };
   }
 
-  async deleteImage(url: string): Promise<void> {
+  async deleteImage(storagePath: string): Promise<void> {
+    if (!storagePath || storagePath.startsWith("http://") || storagePath.startsWith("https://")) {
+      return;
+    }
     if (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) {
       const admin = createSupabaseServiceRoleClient();
-      await admin.storage.from(this.bucketName).remove([url]).catch(() => undefined);
+      await admin.storage.from(this.bucketName).remove([storagePath]).catch(() => undefined);
     }
   }
 }

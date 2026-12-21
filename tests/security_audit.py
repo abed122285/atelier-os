@@ -52,7 +52,7 @@ def test_sec_001_and_011_ast_and_route_authentication():
     node_script = r"""
 const fs = require("fs");
 const path = require("path");
-const parser = require("/usr/share/nodejs/@babel/parser");
+const ts = require("typescript");
 
 function walk(dir) {
   let out = [];
@@ -67,11 +67,18 @@ function walk(dir) {
 const files = walk("src").concat(["drizzle.config.ts"]);
 const parseErrors = [];
 for (const file of files) {
-  try {
-    const code = fs.readFileSync(file, "utf8");
-    parser.parse(code, { sourceType: "module", plugins: ["typescript", "jsx"] });
-  } catch (err) {
-    parseErrors.push(`${file}: ${err.message}`);
+  const code = fs.readFileSync(file, "utf8");
+  const sf = ts.createSourceFile(
+    file,
+    code,
+    ts.ScriptTarget.Latest,
+    true,
+    file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+  );
+  if (sf.parseDiagnostics && sf.parseDiagnostics.length > 0) {
+    for (const d of sf.parseDiagnostics) {
+      parseErrors.push(`${file}: ${ts.flattenDiagnosticMessageText(d.messageText, " ")}`);
+    }
   }
 }
 
@@ -89,8 +96,10 @@ const middlewareProtectsAll =
 
 const routesEnforceAuth =
   atelierRoute.includes('requirePermission(request, "dashboard.view")') &&
-  atelierRoute.includes("requirePermission(request, requiredPerm)") &&
-  uploadRoute.includes("requirePermission(req, requiredPerm)") &&
+  atelierRoute.includes("requireAuthenticatedUser(request)") &&
+  atelierRoute.indexOf("requireAuthenticatedUser(request)") < atelierRoute.indexOf("request.json()") &&
+  uploadRoute.includes("requireAuthenticatedUser(req)") &&
+  uploadRoute.indexOf("requireAuthenticatedUser(req)") < uploadRoute.indexOf("req.formData()") &&
   empRoute.includes('requirePermission(req, "employees.manage")');
 
 console.log(JSON.stringify({
@@ -395,7 +404,10 @@ console.log(JSON.stringify({
   svgSpoofRejected: verifyImageMagicBytes(svgPayload, "image/png") === false,
   validJpegAccepted: verifyImageMagicBytes(validJpeg, "image/jpeg") === true,
   storageHardened,
-  uploadEnforcesRbac: uploadTs.includes("requirePermission(req, requiredPerm)"),
+  uploadEnforcesRbac:
+    uploadTs.includes("evaluateUserPermission(user, requiredPerm)") &&
+    uploadTs.includes('code: "INVALID_ENTITY_TYPE"') &&
+    !uploadTs.includes("ATT-${Date.now()}"),
 }));
 """
     res = run_node_json(node_script)
@@ -404,7 +416,7 @@ console.log(JSON.stringify({
         "SEC-005",
         "Hardened File Upload (Full 8-Byte PNG Magic Bytes, RBAC, & Supabase Signed URLs)",
         passed,
-        "Verified full 8-byte PNG signature validation, rejection of 4-byte polyglot/SVG spoofs, MIME-derived UUID filenames, and Supabase Storage signed URL provider.",
+        "Verified full 8-byte PNG signature validation, rejection of 4-byte polyglot/SVG spoofs, MIME-derived UUID filenames, Supabase attachments persistence (no fake 201), and Supabase Storage signed URL provider.",
     )
 
 

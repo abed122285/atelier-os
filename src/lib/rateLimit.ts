@@ -15,7 +15,6 @@ function pruneExpiredBuckets(now: number) {
       buckets.delete(key);
     }
   });
-  // If still full, evict oldest inserted key
   if (buckets.size >= MAX_TRACKED_KEYS) {
     const oldestKey = buckets.keys().next().value;
     if (oldestKey) buckets.delete(oldestKey);
@@ -79,8 +78,79 @@ export function checkRateLimitBucket(options: RateLimitOptions): {
   };
 }
 
+/**
+ * Distributed rate-limit check backed by Upstash Redis REST API when
+ * `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are configured.
+ * Falls back to the bounded in-memory limiter for local/single-instance runs.
+ */
+export async function checkDistributedRateLimit(options: RateLimitOptions): Promise<{
+  allowed: boolean;
+  remaining: number;
+  resetAt: number;
+}> {
+  const redisUrl = process.env.UPSTASH_REDIS_REST_URL?.replace(/\/+$/, "");
+  const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!redisUrl || !redisToken) {
+    return checkRateLimitBucket(options);
+  }
+
+  const key = `atelier_rl:${options.namespace}:${options.identifier}`;
+  const windowSec = Math.max(1, Math.ceil(options.windowMs / 1000));
+
+  try {
+    const res = await fetch(`${redisUrl}/pipeline`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${redisToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify([
+        ["INCR", key],
+        ["EXPIRE", key, windowSec, "NX"],
+      ]),
+      cache: "no-store",
+    });
+
+    if (!res.ok) {
+      return checkRateLimitBucket(options);
+    }
+
+    const data = (await res.json()) as Array<{ result?: number }>;
+    const count = Number(data?.[0]?.result ?? 1);
+    const resetAt = Date.now() + options.windowMs;
+    return {
+      allowed: count <= options.maxRequests,
+      remaining: Math.max(0, options.maxRequests - count),
+      resetAt,
+    };
+  } catch {
+    return checkRateLimitBucket(options);
+  }
+}
+
 export function clearRateLimitBucket(namespace: string, identifier: string): void {
   buckets.delete(`${namespace}:${identifier}`);
+}
+
+export async function clearDistributedRateLimitBucket(
+  namespace: string,
+  identifier: string
+): Promise<void> {
+  clearRateLimitBucket(namespace, identifier);
+  const redisUrl = process.env.UPSTASH_REDIS_REST_URL?.replace(/\/+$/, "");
+  const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!redisUrl || !redisToken) return;
+
+  const key = `atelier_rl:${namespace}:${identifier}`;
+  try {
+    await fetch(`${redisUrl}/del/${encodeURIComponent(key)}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${redisToken}` },
+      cache: "no-store",
+    });
+  } catch {
+    // Best-effort remote bucket cleanup
+  }
 }
 
 export function enforceRateLimit(

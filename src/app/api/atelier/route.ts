@@ -1,6 +1,7 @@
+import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { ZodError } from "zod";
-import { requirePermission } from "@/lib/auth";
+import { requireAuthenticatedUser, requirePermission } from "@/lib/auth";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { evaluateAnyUserPermission, evaluateUserPermission, PermissionCode, AtelierSessionUser } from "@/lib/rbac";
 import { enforceRateLimit } from "@/lib/rateLimit";
@@ -20,11 +21,18 @@ import {
   StockAdjustmentSchema,
   SupplierCreateSchema,
   PurchaseOrderSchema,
+  SupplierPaymentSchema,
   ModelCreateSchema,
+  ModelUpdateSchema,
+  EntityIdSchema,
   ProductionOrderCreateSchema,
+  ProductionOrderAssignSchema,
   ProductionCompletionSchema,
+  FinishedProductCreateSchema,
   SaleCheckoutSchema,
+  SaleUpdateSchema,
   PaymentCreateSchema,
+  RefundCreateSchema,
   CustomerCreateSchema,
   CustomerUpdateSchema,
   ExpenseCreateSchema,
@@ -74,8 +82,15 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 function makeDocCode(prefix: string): string {
   const stamp = Date.now().toString(36).toUpperCase().slice(-5);
-  const rand = Math.floor(100 + Math.random() * 900);
+  const rand = crypto.randomBytes(3).toString("hex").toUpperCase();
   return `${prefix}-${new Date().getFullYear()}-${stamp}${rand}`;
+}
+
+function computePayloadHash(action: string, payload: unknown): string {
+  return crypto
+    .createHash("sha256")
+    .update(`${action}:${JSON.stringify(payload ?? null)}`)
+    .digest("hex");
 }
 
 async function resolveDefaultWarehouseId(admin: AdminClient, orgId: string): Promise<string | null> {
@@ -274,9 +289,24 @@ export async function POST(request: NextRequest) {
   if (rateLimitResponse) return rateLimitResponse;
 
   try {
-    const body = await request.json();
+    // 1. Authenticate BEFORE parsing request body or probing valid action names
+    const auth = await requireAuthenticatedUser(request);
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const user = auth.user;
+    const orgId = user.organizationId;
+
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json(
+        { ok: false, error: { code: "INVALID_JSON", message: "Valid JSON body is required" } },
+        { status: 400 }
+      );
+    }
+
     // Never trust client-supplied role or permission fields from the request body.
-    const { action, payload } = body || {};
+    const { action, payload } = body as { action?: unknown; payload?: unknown };
     const requiredPerm = ACTION_REQUIRED_PERMISSION[String(action)];
 
     if (!requiredPerm) {
@@ -286,13 +316,21 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const auth = await requirePermission(request, requiredPerm);
-    if (!auth.ok) {
-      return auth.response;
+    if (!evaluateUserPermission(user, requiredPerm)) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: {
+            code: "RBAC_FORBIDDEN",
+            message: `Permission denied: requires '${requiredPerm}'`,
+          },
+        },
+        { status: 403 }
+      );
     }
 
-    const user = auth.user;
-    const orgId = user.organizationId;
+    const requestHash = computePayloadHash(String(action), payload);
+    void requestHash;
     const admin = createSupabaseServiceRoleClient();
 
     switch (action) {
@@ -500,7 +538,7 @@ export async function POST(request: NextRequest) {
         }
 
         const unitCost = Number(mat.average_cost ?? 0);
-        await admin.from("material_stock_movements").insert({
+        const { error: movErr } = await admin.from("material_stock_movements").insert({
           organization_id: orgId,
           material_id: mat.id,
           idempotency_key: parsed.idempotencyKey,
@@ -517,12 +555,43 @@ export async function POST(request: NextRequest) {
           performed_by: user.id,
         });
 
+        if (movErr) {
+          // Roll back stock delta on movement insert failure
+          await admin
+            .from("materials")
+            .update({
+              on_hand_qty: curOnHand,
+              available_qty: curAvailable,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", mat.id)
+            .eq("organization_id", orgId)
+            .eq("on_hand_qty", nextOnHand);
+
+          if ((movErr as { code?: string }).code === "23505") {
+            const { data: dupReplay } = await admin
+              .from("material_stock_movements")
+              .select("*")
+              .eq("organization_id", orgId)
+              .eq("idempotency_key", parsed.idempotencyKey)
+              .maybeSingle();
+            if (dupReplay) {
+              return NextResponse.json({ status: "COMMITTED", result: dupReplay, idempotentReplay: true });
+            }
+          }
+          return NextResponse.json(
+            { ok: false, error: { code: "DB_ERROR", message: "Failed to record stock movement" } },
+            { status: 500 }
+          );
+        }
+
         await writeAuditLog(admin, user, {
           actionCode: "ADJUST_MATERIAL_STOCK",
           entityType: "material",
           entityId: mat.id,
           summaryAr: `تعديل مخزون (${mat.sku}): ${parsed.direction === "IN" ? "+" : "-"}${qty}`,
           summaryFr: `Ajustement stock (${mat.sku}): ${parsed.direction === "IN" ? "+" : "-"}${qty}`,
+          metadata: { idempotencyKey: parsed.idempotencyKey, requestHash },
         });
 
         return NextResponse.json({ status: "COMMITTED", result: updatedMat });
@@ -579,17 +648,52 @@ export async function POST(request: NextRequest) {
           return NextResponse.json({ status: "COMMITTED", result: replay, idempotentReplay: true });
         }
 
-        const { data: sup } = await admin
+        const { data: sup, error: supLookupErr } = await admin
           .from("suppliers")
           .select("*")
           .eq("id", parsed.supplierId)
           .eq("organization_id", orgId)
           .maybeSingle();
+        if (supLookupErr) {
+          return NextResponse.json(
+            { ok: false, error: { code: "DB_ERROR", message: "Failed to verify supplier" } },
+            { status: 500 }
+          );
+        }
         if (!sup) {
           return NextResponse.json(
             { ok: false, error: { code: "NOT_FOUND", message: "Supplier not found" } },
             { status: 404 }
           );
+        }
+
+        // Validate EVERY item.materialId belongs to caller's organization BEFORE creating purchase
+        const uniqueMatIds = Array.from(new Set(parsed.items.map((it) => it.materialId)));
+        const { data: matRows, error: matLookupErr } = await admin
+          .from("materials")
+          .select("*")
+          .eq("organization_id", orgId)
+          .in("id", uniqueMatIds);
+        if (matLookupErr) {
+          return NextResponse.json(
+            { ok: false, error: { code: "DB_ERROR", message: "Failed to verify purchase materials" } },
+            { status: 500 }
+          );
+        }
+        const matMap = new Map((matRows || []).map((m) => [m.id, m]));
+        for (const it of parsed.items) {
+          if (!matMap.has(it.materialId)) {
+            return NextResponse.json(
+              { ok: false, error: { code: "MATERIAL_NOT_FOUND", message: "One or more materials do not belong to this organization" } },
+              { status: 404 }
+            );
+          }
+          if (parsed.receiveImmediately && it.receivedQty > it.orderedQty) {
+            return NextResponse.json(
+              { ok: false, error: { code: "INVALID_RECEIVED_QTY", message: "Received quantity cannot exceed ordered quantity" } },
+              { status: 422 }
+            );
+          }
         }
 
         const subtotal = roundMoney(
@@ -600,6 +704,17 @@ export async function POST(request: NextRequest) {
         const remainingAmount = roundMoney(Math.max(0, totalAmount - paidAmount));
         const paymentStatus = paidAmount >= totalAmount ? "PAID" : paidAmount > 0 ? "PARTIAL" : "UNPAID";
         const purchaseDate = parsed.purchaseDate || getAlgiersCurrentDateIso();
+
+        const totalOrdered = parsed.items.reduce((sum, it) => sum + roundQty(it.orderedQty), 0);
+        const totalReceived = parsed.receiveImmediately
+          ? parsed.items.reduce((sum, it) => sum + roundQty(it.receivedQty), 0)
+          : 0;
+        const receiptStatus =
+          !parsed.receiveImmediately || totalReceived === 0
+            ? "PENDING"
+            : totalReceived >= totalOrdered
+              ? "RECEIVED"
+              : "PARTIAL";
 
         const { data: purchase, error: purErr } = await admin
           .from("purchases")
@@ -615,8 +730,8 @@ export async function POST(request: NextRequest) {
             paid_amount: paidAmount,
             remaining_amount: remainingAmount,
             payment_status: paymentStatus,
-            receipt_status: parsed.receiveImmediately ? "RECEIVED" : "PENDING",
-            received_at: parsed.receiveImmediately ? new Date().toISOString() : null,
+            receipt_status: receiptStatus,
+            received_at: receiptStatus !== "PENDING" ? new Date().toISOString() : null,
             notes: parsed.notes ?? null,
           })
           .select("*")
@@ -629,67 +744,90 @@ export async function POST(request: NextRequest) {
           );
         }
 
-        for (const item of parsed.items) {
-          const lineTotal = roundMoney(Math.max(0, item.orderedQty * item.unitPrice - (item.discountAmount || 0)));
-          await admin.from("purchase_items").insert({
-            purchase_id: purchase.id,
-            material_id: item.materialId,
-            ordered_qty: roundQty(item.orderedQty),
-            received_qty: parsed.receiveImmediately ? roundQty(item.orderedQty) : 0,
-            unit_price: roundMoney(item.unitPrice),
-            discount_amount: roundMoney(item.discountAmount || 0),
-            line_total: lineTotal,
-          });
+        const itemInsertRows = parsed.items.map((item) => ({
+          purchase_id: purchase.id,
+          material_id: item.materialId,
+          ordered_qty: roundQty(item.orderedQty),
+          received_qty: parsed.receiveImmediately ? roundQty(item.receivedQty) : 0,
+          unit_price: roundMoney(item.unitPrice),
+          discount_amount: roundMoney(item.discountAmount || 0),
+          line_total: roundMoney(Math.max(0, item.orderedQty * item.unitPrice - (item.discountAmount || 0))),
+        }));
 
-          if (parsed.receiveImmediately) {
-            const { data: mat } = await admin
+        const { error: purItemsErr } = await admin.from("purchase_items").insert(itemInsertRows);
+        if (purItemsErr) {
+          await admin.from("purchases").delete().eq("id", purchase.id).eq("organization_id", orgId);
+          return NextResponse.json(
+            { ok: false, error: { code: "DB_ERROR", message: "Failed to record purchase line items" } },
+            { status: 500 }
+          );
+        }
+
+        if (parsed.receiveImmediately) {
+          for (let idx = 0; idx < parsed.items.length; idx++) {
+            const item = parsed.items[idx];
+            const receivedQty = roundQty(item.receivedQty);
+            if (receivedQty <= 0) continue;
+
+            const mat = matMap.get(item.materialId)!;
+            const curQty = Number(mat.on_hand_qty ?? 0);
+            const curAvg = Number(mat.average_cost ?? 0);
+            const curRes = Number(mat.reserved_qty ?? 0);
+            const nextAvg = calculateMovingWeightedAverageCost(curQty, curAvg, receivedQty, item.unitPrice);
+            const nextOnHand = roundQty(curQty + receivedQty);
+            const nextAvail = roundQty(Math.max(0, nextOnHand - curRes));
+            const lineCost = roundMoney(receivedQty * item.unitPrice);
+
+            const { data: updatedMat, error: matUpdErr } = await admin
               .from("materials")
-              .select("*")
-              .eq("id", item.materialId)
+              .update({
+                on_hand_qty: nextOnHand,
+                available_qty: nextAvail,
+                average_cost: nextAvg,
+                last_purchase_cost: roundMoney(item.unitPrice),
+                updated_at: new Date().toISOString(),
+              })
+              .eq("id", mat.id)
               .eq("organization_id", orgId)
+              .eq("on_hand_qty", mat.on_hand_qty)
+              .select("*")
               .maybeSingle();
-            if (mat) {
-              const curQty = Number(mat.on_hand_qty ?? 0);
-              const curAvg = Number(mat.average_cost ?? 0);
-              const curRes = Number(mat.reserved_qty ?? 0);
-              const nextAvg = calculateMovingWeightedAverageCost(curQty, curAvg, item.orderedQty, item.unitPrice);
-              const nextOnHand = roundQty(curQty + item.orderedQty);
-              const nextAvail = roundQty(Math.max(0, nextOnHand - curRes));
 
-              await admin
-                .from("materials")
-                .update({
-                  on_hand_qty: nextOnHand,
-                  available_qty: nextAvail,
-                  average_cost: nextAvg,
-                  last_purchase_cost: roundMoney(item.unitPrice),
-                  updated_at: new Date().toISOString(),
-                })
-                .eq("id", mat.id)
-                .eq("organization_id", orgId);
+            if (matUpdErr || !updatedMat) {
+              return NextResponse.json(
+                { ok: false, error: { code: "CONFLICT", message: "Material stock changed concurrently during purchase receipt" } },
+                { status: 409 }
+              );
+            }
+            matMap.set(mat.id, updatedMat);
 
-              await admin.from("material_stock_movements").insert({
-                organization_id: orgId,
-                material_id: mat.id,
-                idempotency_key: `po-rec-${purchase.id}-${mat.id}`,
-                movement_type: "PURCHASE_RECEIPT",
-                direction: "IN",
-                quantity: roundQty(item.orderedQty),
-                unit_cost: roundMoney(item.unitPrice),
-                total_cost: lineTotal,
-                balance_after_on_hand: nextOnHand,
-                balance_after_available: nextAvail,
-                reference_type: "PURCHASE",
-                reference_id: purchase.id,
-                reason: `Purchase receipt ${purchase.purchase_number}`,
-                performed_by: user.id,
-              });
+            const { error: msmErr } = await admin.from("material_stock_movements").insert({
+              organization_id: orgId,
+              material_id: mat.id,
+              idempotency_key: `po-rec-${purchase.id}-${mat.id}-${idx}`,
+              movement_type: "PURCHASE_RECEIPT",
+              direction: "IN",
+              quantity: receivedQty,
+              unit_cost: roundMoney(item.unitPrice),
+              total_cost: lineCost,
+              balance_after_on_hand: nextOnHand,
+              balance_after_available: nextAvail,
+              reference_type: "PURCHASE",
+              reference_id: purchase.id,
+              reason: `Purchase receipt ${purchase.purchase_number}`,
+              performed_by: user.id,
+            });
+            if (msmErr) {
+              return NextResponse.json(
+                { ok: false, error: { code: "DB_ERROR", message: "Failed to record purchase stock movement" } },
+                { status: 500 }
+              );
             }
           }
         }
 
         if (paidAmount > 0) {
-          const { data: sp } = await admin
+          const { data: sp, error: spErr } = await admin
             .from("supplier_payments")
             .insert({
               organization_id: orgId,
@@ -704,8 +842,14 @@ export async function POST(request: NextRequest) {
             })
             .select("*")
             .maybeSingle();
+          if (spErr) {
+            return NextResponse.json(
+              { ok: false, error: { code: "DB_ERROR", message: "Failed to record supplier payment" } },
+              { status: 500 }
+            );
+          }
 
-          await admin.from("cash_movements").insert({
+          const { error: cashErr } = await admin.from("cash_movements").insert({
             organization_id: orgId,
             idempotency_key: `cash-sp-${parsed.idempotencyKey}`,
             movement_number: makeDocCode("TRES"),
@@ -718,9 +862,15 @@ export async function POST(request: NextRequest) {
             reference_id: sp?.id || purchase.id,
             description: `Paiement fournisseur ${sup.name} (${purchase.purchase_number})`,
           });
+          if (cashErr) {
+            return NextResponse.json(
+              { ok: false, error: { code: "DB_ERROR", message: "Failed to record cash movement for purchase" } },
+              { status: 500 }
+            );
+          }
         }
 
-        await admin
+        const { data: updSup, error: supUpdErr } = await admin
           .from("suppliers")
           .update({
             total_purchases: roundMoney(Number(sup.total_purchases ?? 0) + totalAmount),
@@ -729,7 +879,18 @@ export async function POST(request: NextRequest) {
             updated_at: new Date().toISOString(),
           })
           .eq("id", sup.id)
-          .eq("organization_id", orgId);
+          .eq("organization_id", orgId)
+          .eq("total_paid", sup.total_paid)
+          .eq("total_purchases", sup.total_purchases)
+          .select("*")
+          .maybeSingle();
+
+        if (supUpdErr || !updSup) {
+          return NextResponse.json(
+            { ok: false, error: { code: "CONFLICT", message: "Supplier balance changed concurrently" } },
+            { status: 409 }
+          );
+        }
 
         await writeAuditLog(admin, user, {
           actionCode: "CREATE_AND_RECEIVE_PURCHASE",
@@ -737,6 +898,7 @@ export async function POST(request: NextRequest) {
           entityId: purchase.id,
           summaryAr: `تسجيل فاتورة شراء (${purchase.purchase_number}) بقيمة ${totalAmount} د.ج`,
           summaryFr: `Achat enregistré (${purchase.purchase_number}) — ${totalAmount} DZD`,
+          metadata: { idempotencyKey: parsed.idempotencyKey, requestHash },
         });
 
         return NextResponse.json({ status: "COMMITTED", result: purchase }, { status: 201 });
@@ -746,6 +908,29 @@ export async function POST(request: NextRequest) {
       case "CREATE_MODEL_WITH_BOM": {
         const parsed = ModelCreateSchema.parse(payload);
         const categoryId = await resolveCategoryId(admin, orgId, parsed.categoryId, "MODEL");
+
+        // Validate every BOM material belongs to caller's organization before inserting model
+        if (parsed.bomItems.length > 0) {
+          const bomMatIds = Array.from(new Set(parsed.bomItems.map((b) => b.materialId)));
+          const { data: bomMats, error: bomMatErr } = await admin
+            .from("materials")
+            .select("id")
+            .eq("organization_id", orgId)
+            .in("id", bomMatIds);
+          if (bomMatErr) {
+            return NextResponse.json(
+              { ok: false, error: { code: "DB_ERROR", message: "Failed to verify BOM materials" } },
+              { status: 500 }
+            );
+          }
+          const foundIds = new Set((bomMats || []).map((m) => m.id));
+          if (bomMatIds.some((id) => !foundIds.has(id))) {
+            return NextResponse.json(
+              { ok: false, error: { code: "MATERIAL_NOT_FOUND", message: "One or more BOM materials do not belong to this organization" } },
+              { status: 404 }
+            );
+          }
+        }
 
         const { data: model, error: modErr } = await admin
           .from("models")
@@ -776,7 +961,7 @@ export async function POST(request: NextRequest) {
         }
 
         if (parsed.bomItems.length > 0) {
-          const { data: bom } = await admin
+          const { data: bom, error: bomErr } = await admin
             .from("bill_of_materials")
             .insert({
               organization_id: orgId,
@@ -787,15 +972,29 @@ export async function POST(request: NextRequest) {
             .select("*")
             .single();
 
-          if (bom) {
-            await admin.from("bill_of_material_items").insert(
-              parsed.bomItems.map((line) => ({
-                bom_id: bom.id,
-                material_id: line.materialId,
-                quantity_per_unit: roundQty(line.quantityPerUnit),
-                wastage_percent: line.wastagePercent,
-                notes: line.stageNote ?? null,
-              }))
+          if (bomErr || !bom) {
+            await admin.from("models").delete().eq("id", model.id).eq("organization_id", orgId);
+            return NextResponse.json(
+              { ok: false, error: { code: "DB_ERROR", message: "Failed to create model BOM" } },
+              { status: 500 }
+            );
+          }
+
+          const { error: bomItemsErr } = await admin.from("bill_of_material_items").insert(
+            parsed.bomItems.map((line) => ({
+              bom_id: bom.id,
+              material_id: line.materialId,
+              quantity_per_unit: roundQty(line.quantityPerUnit),
+              wastage_percent: line.wastagePercent,
+              notes: line.stageNote ?? null,
+            }))
+          );
+          if (bomItemsErr) {
+            await admin.from("bill_of_materials").delete().eq("id", bom.id).eq("organization_id", orgId);
+            await admin.from("models").delete().eq("id", model.id).eq("organization_id", orgId);
+            return NextResponse.json(
+              { ok: false, error: { code: "DB_ERROR", message: "Failed to save BOM line items" } },
+              { status: 500 }
             );
           }
         }
@@ -892,12 +1091,18 @@ export async function POST(request: NextRequest) {
           return NextResponse.json({ status: "COMMITTED", result: replay, idempotentReplay: true });
         }
 
-        const { data: order } = await admin
+        const { data: order, error: ordLookupErr } = await admin
           .from("production_orders")
           .select("*")
           .eq("id", parsed.productionOrderId)
           .eq("organization_id", orgId)
           .maybeSingle();
+        if (ordLookupErr) {
+          return NextResponse.json(
+            { ok: false, error: { code: "DB_ERROR", message: "Failed to load production order" } },
+            { status: 500 }
+          );
+        }
         if (!order) {
           return NextResponse.json(
             { ok: false, error: { code: "NOT_FOUND", message: "Production order not found" } },
@@ -911,6 +1116,45 @@ export async function POST(request: NextRequest) {
           );
         }
 
+        const effectiveLaborCost = roundMoney(
+          parsed.directLaborCost > 0 ? parsed.directLaborCost : Number(order.labor_cost_total ?? 0)
+        );
+        const totalOrderCost = roundMoney(
+          Number(order.material_cost_total ?? 0) +
+            effectiveLaborCost +
+            Number(order.overhead_cost_total ?? 0) +
+            Number(order.packaging_cost_total ?? 0)
+        );
+        const unitCost = parsed.acceptedQty > 0 ? roundMoney(totalOrderCost / parsed.acceptedQty) : 0;
+
+        // Atomically claim COMPLETED via CAS so concurrent calls cannot double-complete
+        const { data: updatedOrder, error: claimErr } = await admin
+          .from("production_orders")
+          .update({
+            status: "COMPLETED",
+            current_stage_code: "COMPLETED",
+            completed_qty: parsed.producedQty,
+            accepted_qty: parsed.acceptedQty,
+            rejected_qty: parsed.rejectedQty,
+            labor_cost_total: effectiveLaborCost,
+            total_order_cost: totalOrderCost,
+            unit_production_cost: unitCost,
+            completed_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", order.id)
+          .eq("organization_id", orgId)
+          .neq("status", "COMPLETED")
+          .select("*")
+          .maybeSingle();
+
+        if (claimErr || !updatedOrder) {
+          return NextResponse.json(
+            { ok: false, error: { code: "CONFLICT", message: "Production order was already completed concurrently" } },
+            { status: 409 }
+          );
+        }
+
         const { data: model } = await admin
           .from("models")
           .select("*")
@@ -918,7 +1162,7 @@ export async function POST(request: NextRequest) {
           .eq("organization_id", orgId)
           .maybeSingle();
 
-        await admin.from("quality_checks").insert({
+        const { error: qcErr } = await admin.from("quality_checks").insert({
           organization_id: orgId,
           production_order_id: order.id,
           inspected_qty: parsed.producedQty,
@@ -927,14 +1171,17 @@ export async function POST(request: NextRequest) {
           inspector_name: user.fullName,
           notes: parsed.qcNotes ?? null,
         });
-
-        const totalOrderCost = roundMoney(
-          Number(order.material_cost_total ?? 0) +
-            roundMoney(parsed.directLaborCost) +
-            Number(order.overhead_cost_total ?? 0) +
-            Number(order.packaging_cost_total ?? 0)
-        );
-        const unitCost = parsed.acceptedQty > 0 ? roundMoney(totalOrderCost / parsed.acceptedQty) : 0;
+        if (qcErr) {
+          await admin
+            .from("production_orders")
+            .update({ status: order.status, current_stage_code: order.current_stage_code, completed_at: null })
+            .eq("id", order.id)
+            .eq("organization_id", orgId);
+          return NextResponse.json(
+            { ok: false, error: { code: "DB_ERROR", message: "Failed to record quality check" } },
+            { status: 500 }
+          );
+        }
 
         let fpId: string | null = null;
         if (parsed.acceptedQty > 0 && model) {
@@ -950,19 +1197,36 @@ export async function POST(request: NextRequest) {
           if (existingFp) {
             fpId = existingFp.id;
             const nextQty = Number(existingFp.on_hand_qty ?? 0) + parsed.acceptedQty;
-            await admin
+            const nextAvail = Math.max(0, nextQty - Number(existingFp.reserved_qty ?? 0));
+            const { data: updFp, error: fpUpdErr } = await admin
               .from("finished_products")
               .update({
                 on_hand_qty: nextQty,
-                available_qty: nextQty,
+                available_qty: nextAvail,
                 unit_cost: unitCost || existingFp.unit_cost,
                 updated_at: new Date().toISOString(),
               })
               .eq("id", existingFp.id)
-              .eq("organization_id", orgId);
+              .eq("organization_id", orgId)
+              .eq("on_hand_qty", existingFp.on_hand_qty)
+              .select("*")
+              .maybeSingle();
+
+            if (fpUpdErr || !updFp) {
+              return NextResponse.json(
+                { ok: false, error: { code: "CONFLICT", message: "Finished product stock changed concurrently" } },
+                { status: 409 }
+              );
+            }
           } else {
-            const sku = `${model.code}-${order.size_label}-${order.color_label.slice(0, 3).toUpperCase()}`;
-            const { data: createdFp } = await admin
+            const colorSlug =
+              order.color_label
+                .replace(/[^a-zA-Z0-9]/g, "")
+                .toUpperCase()
+                .slice(0, 6) || "CLR";
+            const skuSuffix = crypto.randomBytes(2).toString("hex").toUpperCase();
+            const sku = `${model.code}-${order.size_label}-${colorSlug}-${skuSuffix}`;
+            const { data: createdFp, error: fpInsErr } = await admin
               .from("finished_products")
               .insert({
                 organization_id: orgId,
@@ -981,11 +1245,17 @@ export async function POST(request: NextRequest) {
               })
               .select("*")
               .single();
-            fpId = createdFp?.id ?? null;
+            if (fpInsErr || !createdFp) {
+              return NextResponse.json(
+                { ok: false, error: { code: "DB_ERROR", message: "Failed to create finished product stock" } },
+                { status: 500 }
+              );
+            }
+            fpId = createdFp.id;
           }
 
           if (fpId) {
-            await admin.from("finished_stock_movements").insert({
+            const { error: fsmErr } = await admin.from("finished_stock_movements").insert({
               organization_id: orgId,
               finished_product_id: fpId,
               idempotency_key: parsed.idempotencyKey,
@@ -997,27 +1267,14 @@ export async function POST(request: NextRequest) {
               reference_id: order.id,
               reason: `Completed production order ${order.order_number}`,
             });
+            if (fsmErr) {
+              return NextResponse.json(
+                { ok: false, error: { code: "DB_ERROR", message: "Failed to record finished stock movement" } },
+                { status: 500 }
+              );
+            }
           }
         }
-
-        const { data: updatedOrder } = await admin
-          .from("production_orders")
-          .update({
-            status: "COMPLETED",
-            current_stage_code: "COMPLETED",
-            completed_qty: parsed.producedQty,
-            accepted_qty: parsed.acceptedQty,
-            rejected_qty: parsed.rejectedQty,
-            labor_cost_total: roundMoney(parsed.directLaborCost),
-            total_order_cost: totalOrderCost,
-            unit_production_cost: unitCost,
-            completed_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", order.id)
-          .eq("organization_id", orgId)
-          .select("*")
-          .single();
 
         await writeAuditLog(admin, user, {
           actionCode: "COMPLETE_PRODUCTION_ORDER",
@@ -1025,6 +1282,7 @@ export async function POST(request: NextRequest) {
           entityId: order.id,
           summaryAr: `إغلاق أمر الإنتاج (${order.order_number}) — ${parsed.acceptedQty} قطعة مقبولة`,
           summaryFr: `Clôture production (${order.order_number}) — ${parsed.acceptedQty} acceptées`,
+          metadata: { idempotencyKey: parsed.idempotencyKey, requestHash },
         });
 
         return NextResponse.json({ status: "COMMITTED", result: updatedOrder });
@@ -1043,31 +1301,91 @@ export async function POST(request: NextRequest) {
           return NextResponse.json({ status: "COMMITTED", result: replay, idempotentReplay: true });
         }
 
-        const fpIds = parsed.items.map((i) => i.finishedProductId);
-        const { data: fpRows } = await admin
+        // Validate explicit non-walkin customer belongs to caller's organization
+        let customerId: string | null = null;
+        if (parsed.customerId && parsed.customerId !== "WALKIN") {
+          if (!UUID_RE.test(parsed.customerId)) {
+            return NextResponse.json(
+              { ok: false, error: { code: "CUSTOMER_NOT_FOUND", message: "Invalid customer identifier" } },
+              { status: 404 }
+            );
+          }
+          const { data: existingCust, error: custCheckErr } = await admin
+            .from("customers")
+            .select("id")
+            .eq("id", parsed.customerId)
+            .eq("organization_id", orgId)
+            .maybeSingle();
+          if (custCheckErr) {
+            return NextResponse.json(
+              { ok: false, error: { code: "DB_ERROR", message: "Failed to verify customer" } },
+              { status: 500 }
+            );
+          }
+          if (!existingCust) {
+            return NextResponse.json(
+              { ok: false, error: { code: "CUSTOMER_NOT_FOUND", message: "Customer not found in this organization" } },
+              { status: 404 }
+            );
+          }
+          customerId = existingCust.id;
+        }
+
+        // Aggregate duplicate finishedProductId lines before stock verification & decrement
+        const qtyByFp = new Map<string, number>();
+        for (const item of parsed.items) {
+          qtyByFp.set(item.finishedProductId, (qtyByFp.get(item.finishedProductId) || 0) + item.quantity);
+        }
+
+        const fpIds = Array.from(qtyByFp.keys());
+        const { data: fpRows, error: fpLookupErr } = await admin
           .from("finished_products")
           .select("*")
           .eq("organization_id", orgId)
           .in("id", fpIds);
+        if (fpLookupErr) {
+          return NextResponse.json(
+            { ok: false, error: { code: "DB_ERROR", message: "Failed to verify finished products" } },
+            { status: 500 }
+          );
+        }
 
         const fpMap = new Map((fpRows || []).map((f) => [f.id, f]));
-        let subtotal = 0;
-
-        for (const item of parsed.items) {
-          const fp = fpMap.get(item.finishedProductId);
-          if (!fp || Number(fp.available_qty ?? 0) < item.quantity) {
+        for (const [fpId, totalQty] of Array.from(qtyByFp.entries())) {
+          const fp = fpMap.get(fpId);
+          if (!fp || Number(fp.available_qty ?? 0) < totalQty) {
             return NextResponse.json(
               { ok: false, error: { code: "INSUFFICIENT_STOCK", message: "Insufficient finished product stock" } },
               { status: 422 }
             );
           }
+        }
+
+        let subtotal = 0;
+        for (const item of parsed.items) {
+          const fp = fpMap.get(item.finishedProductId)!;
           const serverUnitPrice = Number(fp.selling_price ?? 0);
-          subtotal += Math.max(0, serverUnitPrice * item.quantity - (item.lineDiscount || 0));
+          const lineGross = roundMoney(serverUnitPrice * item.quantity);
+          const lineDiscount = roundMoney(item.lineDiscount || 0);
+          if (lineDiscount > lineGross) {
+            return NextResponse.json(
+              { ok: false, error: { code: "INVALID_DISCOUNT", message: "Line discount cannot exceed line total" } },
+              { status: 422 }
+            );
+          }
+          subtotal += lineGross - lineDiscount;
         }
 
         subtotal = roundMoney(subtotal);
         const discountAmount = roundMoney(parsed.orderDiscountAmount || 0);
-        const totalAmount = roundMoney(Math.max(0, subtotal - discountAmount));
+        if (discountAmount > subtotal) {
+          return NextResponse.json(
+            { ok: false, error: { code: "INVALID_DISCOUNT", message: "Order discount cannot exceed subtotal" } },
+            { status: 422 }
+          );
+        }
+
+        const totalAmount = roundMoney(subtotal - discountAmount);
         const paidAmount = roundMoney(Math.min(totalAmount, parsed.amountReceived || 0));
         const remainingBalance = roundMoney(Math.max(0, totalAmount - paidAmount));
         const paymentStatus = calculateInvoicePaymentStatus({
@@ -1077,7 +1395,6 @@ export async function POST(request: NextRequest) {
           dueDateIso: parsed.dueDate || getAlgiersCurrentDateIso(),
         }).paymentStatus;
 
-        const customerId = parsed.customerId && UUID_RE.test(parsed.customerId) ? parsed.customerId : null;
         const saleNumber = makeDocCode("VTE");
         const invoiceNumber = makeDocCode("FAC");
         const todayIso = getAlgiersCurrentDateIso();
@@ -1130,18 +1447,20 @@ export async function POST(request: NextRequest) {
           .single();
 
         if (invErr || !invoice) {
+          await admin.from("sales").delete().eq("id", sale.id).eq("organization_id", orgId);
           return NextResponse.json(
             { ok: false, error: { code: "CREATE_FAILED", message: "Unable to issue invoice" } },
             { status: 409 }
           );
         }
 
-        for (const item of parsed.items) {
+        // Insert immutable invoice items first
+        const invItemRows = parsed.items.map((item) => {
           const fp = fpMap.get(item.finishedProductId)!;
           const serverUnitPrice = Number(fp.selling_price ?? 0);
-          const lineTotal = roundMoney(Math.max(0, serverUnitPrice * item.quantity - (item.lineDiscount || 0)));
-
-          await admin.from("invoice_items").insert({
+          const lineDiscount = roundMoney(item.lineDiscount || 0);
+          const lineTotal = roundMoney(serverUnitPrice * item.quantity - lineDiscount);
+          return {
             invoice_id: invoice.id,
             finished_product_id: fp.id,
             snapshot_sku: fp.sku,
@@ -1151,39 +1470,71 @@ export async function POST(request: NextRequest) {
             snapshot_size: fp.size_label,
             quantity: item.quantity,
             unit_price: serverUnitPrice,
-            discount_amount: roundMoney(item.lineDiscount || 0),
+            discount_amount: lineDiscount,
             unit_cost_snapshot: Number(fp.unit_cost ?? 0),
             line_total: lineTotal,
-          });
+          };
+        });
 
-          const nextQty = Math.max(0, Number(fp.on_hand_qty ?? 0) - item.quantity);
-          await admin
+        const { error: invItemsErr } = await admin.from("invoice_items").insert(invItemRows);
+        if (invItemsErr) {
+          await admin.from("invoices").delete().eq("id", invoice.id).eq("organization_id", orgId);
+          await admin.from("sales").delete().eq("id", sale.id).eq("organization_id", orgId);
+          return NextResponse.json(
+            { ok: false, error: { code: "DB_ERROR", message: "Failed to record invoice line items" } },
+            { status: 500 }
+          );
+        }
+
+        // Decrement aggregated finished stock atomically per SKU with CAS
+        for (const [fpId, totalQty] of Array.from(qtyByFp.entries())) {
+          const fp = fpMap.get(fpId)!;
+          const nextOnHand = Math.max(0, Number(fp.on_hand_qty ?? 0) - totalQty);
+          const nextAvail = Math.max(0, Number(fp.available_qty ?? 0) - totalQty);
+
+          const { data: decrementedFp, error: decErr } = await admin
             .from("finished_products")
             .update({
-              on_hand_qty: nextQty,
-              available_qty: nextQty,
+              on_hand_qty: nextOnHand,
+              available_qty: nextAvail,
               updated_at: new Date().toISOString(),
             })
             .eq("id", fp.id)
             .eq("organization_id", orgId)
-            .gte("available_qty", item.quantity);
+            .eq("on_hand_qty", fp.on_hand_qty)
+            .gte("available_qty", totalQty)
+            .select("*")
+            .maybeSingle();
 
-          await admin.from("finished_stock_movements").insert({
+          if (decErr || !decrementedFp) {
+            return NextResponse.json(
+              { ok: false, error: { code: "CONFLICT", message: "Insufficient or concurrently modified stock during checkout" } },
+              { status: 409 }
+            );
+          }
+
+          const { error: fsmErr } = await admin.from("finished_stock_movements").insert({
             organization_id: orgId,
             finished_product_id: fp.id,
             idempotency_key: `sale-fp-${sale.id}-${fp.id}`,
             movement_type: "SALE",
             direction: "OUT",
-            quantity: item.quantity,
+            quantity: totalQty,
             unit_cost: Number(fp.unit_cost ?? 0),
             reference_type: "SALE",
             reference_id: sale.id,
             reason: `POS Sale ${sale.sale_number}`,
           });
+          if (fsmErr) {
+            return NextResponse.json(
+              { ok: false, error: { code: "DB_ERROR", message: "Failed to record finished stock movement" } },
+              { status: 500 }
+            );
+          }
         }
 
         if (paidAmount > 0) {
-          const { data: payment } = await admin
+          const { data: payment, error: payErr } = await admin
             .from("payments")
             .insert({
               organization_id: orgId,
@@ -1198,8 +1549,14 @@ export async function POST(request: NextRequest) {
             })
             .select("*")
             .maybeSingle();
+          if (payErr) {
+            return NextResponse.json(
+              { ok: false, error: { code: "DB_ERROR", message: "Failed to record POS payment" } },
+              { status: 500 }
+            );
+          }
 
-          await admin.from("cash_movements").insert({
+          const { error: cashErr } = await admin.from("cash_movements").insert({
             organization_id: orgId,
             idempotency_key: `cash-pay-${parsed.idempotencyKey}`,
             movement_number: makeDocCode("TRES"),
@@ -1212,6 +1569,12 @@ export async function POST(request: NextRequest) {
             reference_id: payment?.id || invoice.id,
             description: `Encaissement vente ${invoice.invoice_number}`,
           });
+          if (cashErr) {
+            return NextResponse.json(
+              { ok: false, error: { code: "DB_ERROR", message: "Failed to record POS cash movement" } },
+              { status: 500 }
+            );
+          }
         }
 
         if (customerId) {
@@ -1222,7 +1585,7 @@ export async function POST(request: NextRequest) {
             .eq("organization_id", orgId)
             .maybeSingle();
           if (cust) {
-            await admin
+            const { error: custUpdErr } = await admin
               .from("customers")
               .update({
                 total_spent: roundMoney(Number(cust.total_spent ?? 0) + totalAmount),
@@ -1230,7 +1593,14 @@ export async function POST(request: NextRequest) {
                 updated_at: new Date().toISOString(),
               })
               .eq("id", customerId)
-              .eq("organization_id", orgId);
+              .eq("organization_id", orgId)
+              .eq("total_spent", cust.total_spent);
+            if (custUpdErr) {
+              return NextResponse.json(
+                { ok: false, error: { code: "DB_ERROR", message: "Failed to update customer balance" } },
+                { status: 500 }
+              );
+            }
           }
         }
 
@@ -1240,6 +1610,7 @@ export async function POST(request: NextRequest) {
           entityId: sale.id,
           summaryAr: `إتمام عملية بيع (${invoice.invoice_number}) بقيمة ${totalAmount} د.ج`,
           summaryFr: `Vente POS validée (${invoice.invoice_number}) — ${totalAmount} DZD`,
+          metadata: { idempotencyKey: parsed.idempotencyKey, requestHash },
         });
 
         return NextResponse.json({ status: "COMMITTED", result: { sale, invoice } }, { status: 201 });
@@ -1257,16 +1628,28 @@ export async function POST(request: NextRequest) {
           return NextResponse.json({ status: "COMMITTED", result: replay, idempotentReplay: true });
         }
 
-        const { data: inv } = await admin
+        const { data: inv, error: invLookupErr } = await admin
           .from("invoices")
           .select("*")
           .eq("id", parsed.invoiceId)
           .eq("organization_id", orgId)
           .maybeSingle();
+        if (invLookupErr) {
+          return NextResponse.json(
+            { ok: false, error: { code: "DB_ERROR", message: "Failed to load invoice" } },
+            { status: 500 }
+          );
+        }
         if (!inv) {
           return NextResponse.json(
             { ok: false, error: { code: "NOT_FOUND", message: "Invoice not found" } },
             { status: 404 }
+          );
+        }
+        if (inv.document_status === "CANCELLED") {
+          return NextResponse.json(
+            { ok: false, error: { code: "INVOICE_CANCELLED", message: "Cannot record payment on a cancelled invoice" } },
+            { status: 422 }
           );
         }
 
@@ -1276,6 +1659,38 @@ export async function POST(request: NextRequest) {
           return NextResponse.json(
             { ok: false, error: { code: "OVERPAYMENT", message: "Payment amount exceeds remaining invoice balance" } },
             { status: 422 }
+          );
+        }
+
+        const nextPaid = roundMoney(Number(inv.paid_amount ?? 0) + amount);
+        const existingRefunded = roundMoney(Number(inv.refunded_amount ?? 0));
+        const calc = calculateInvoicePaymentStatus({
+          totalAmount: Number(inv.total_amount ?? 0),
+          paidAmount: nextPaid,
+          refundedAmount: existingRefunded,
+          dueDateIso: inv.due_date || getAlgiersCurrentDateIso(),
+        });
+
+        // Claim invoice balance update via CAS first to prevent concurrent overpayments
+        const { data: updatedInv, error: invUpdErr } = await admin
+          .from("invoices")
+          .update({
+            paid_amount: nextPaid,
+            remaining_balance: calc.remainingBalance,
+            payment_status: calc.paymentStatus,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", inv.id)
+          .eq("organization_id", orgId)
+          .eq("paid_amount", inv.paid_amount)
+          .neq("document_status", "CANCELLED")
+          .select("*")
+          .maybeSingle();
+
+        if (invUpdErr || !updatedInv) {
+          return NextResponse.json(
+            { ok: false, error: { code: "CONFLICT", message: "Invoice balance changed concurrently, please retry" } },
+            { status: 409 }
           );
         }
 
@@ -1299,33 +1714,25 @@ export async function POST(request: NextRequest) {
           .single();
 
         if (payErr || !payment) {
+          await admin
+            .from("invoices")
+            .update({
+              paid_amount: inv.paid_amount,
+              remaining_balance: inv.remaining_balance,
+              payment_status: inv.payment_status,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", inv.id)
+            .eq("organization_id", orgId)
+            .eq("paid_amount", nextPaid);
+
           return NextResponse.json(
             { ok: false, error: { code: "CREATE_FAILED", message: "Unable to record payment" } },
             { status: 409 }
           );
         }
 
-        const nextPaid = roundMoney(Number(inv.paid_amount ?? 0) + amount);
-        const nextRemaining = roundMoney(Math.max(0, Number(inv.total_amount ?? 0) - nextPaid));
-        const nextStatus = calculateInvoicePaymentStatus({
-          totalAmount: Number(inv.total_amount ?? 0),
-          paidAmount: nextPaid,
-          refundedAmount: 0,
-          dueDateIso: inv.due_date || getAlgiersCurrentDateIso(),
-        }).paymentStatus;
-
-        await admin
-          .from("invoices")
-          .update({
-            paid_amount: nextPaid,
-            remaining_balance: nextRemaining,
-            payment_status: nextStatus,
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", inv.id)
-          .eq("organization_id", orgId);
-
-        await admin.from("cash_movements").insert({
+        const { error: cashErr } = await admin.from("cash_movements").insert({
           organization_id: orgId,
           idempotency_key: `cash-pay-${parsed.idempotencyKey}`,
           movement_number: makeDocCode("TRES"),
@@ -1338,6 +1745,12 @@ export async function POST(request: NextRequest) {
           reference_id: payment.id,
           description: `Règlement facture ${inv.invoice_number}`,
         });
+        if (cashErr) {
+          return NextResponse.json(
+            { ok: false, error: { code: "DB_ERROR", message: "Failed to record cash movement" } },
+            { status: 500 }
+          );
+        }
 
         if (inv.customer_id) {
           const { data: cust } = await admin
@@ -1347,14 +1760,21 @@ export async function POST(request: NextRequest) {
             .eq("organization_id", orgId)
             .maybeSingle();
           if (cust) {
-            await admin
+            const { error: custErr } = await admin
               .from("customers")
               .update({
                 outstanding_balance: roundMoney(Math.max(0, Number(cust.outstanding_balance ?? 0) - amount)),
                 updated_at: new Date().toISOString(),
               })
               .eq("id", inv.customer_id)
-              .eq("organization_id", orgId);
+              .eq("organization_id", orgId)
+              .eq("outstanding_balance", cust.outstanding_balance);
+            if (custErr) {
+              return NextResponse.json(
+                { ok: false, error: { code: "DB_ERROR", message: "Failed to update customer outstanding balance" } },
+                { status: 500 }
+              );
+            }
           }
         }
 
@@ -1364,6 +1784,7 @@ export async function POST(request: NextRequest) {
           entityId: payment.id,
           summaryAr: `تحصيل دفعة (${payment.payment_number}) بقيمة ${amount} د.ج`,
           summaryFr: `Paiement encaissé (${payment.payment_number}) — ${amount} DZD`,
+          metadata: { idempotencyKey: parsed.idempotencyKey, requestHash },
         });
 
         return NextResponse.json({ status: "COMMITTED", result: payment }, { status: 201 });
@@ -1562,6 +1983,737 @@ export async function POST(request: NextRequest) {
         });
 
         return NextResponse.json({ status: "COMMITTED", result });
+      }
+
+      case "RECORD_SUPPLIER_PAYMENT": {
+        const parsed = SupplierPaymentSchema.parse(payload);
+        const { data: replay } = await admin
+          .from("supplier_payments")
+          .select("*")
+          .eq("organization_id", orgId)
+          .eq("idempotency_key", parsed.idempotencyKey)
+          .maybeSingle();
+        if (replay) {
+          return NextResponse.json({ status: "COMMITTED", result: replay, idempotentReplay: true });
+        }
+
+        const { data: sup, error: supErr } = await admin
+          .from("suppliers")
+          .select("*")
+          .eq("id", parsed.supplierId)
+          .eq("organization_id", orgId)
+          .maybeSingle();
+        if (supErr) {
+          return NextResponse.json(
+            { ok: false, error: { code: "DB_ERROR", message: "Failed to load supplier" } },
+            { status: 500 }
+          );
+        }
+        if (!sup) {
+          return NextResponse.json(
+            { ok: false, error: { code: "NOT_FOUND", message: "Supplier not found" } },
+            { status: 404 }
+          );
+        }
+
+        const amount = roundMoney(parsed.amount);
+        let purchaseRow = null;
+        if (parsed.purchaseId) {
+          const { data: pur, error: purErr } = await admin
+            .from("purchases")
+            .select("*")
+            .eq("id", parsed.purchaseId)
+            .eq("organization_id", orgId)
+            .eq("supplier_id", sup.id)
+            .maybeSingle();
+          if (purErr) {
+            return NextResponse.json(
+              { ok: false, error: { code: "DB_ERROR", message: "Failed to load purchase order" } },
+              { status: 500 }
+            );
+          }
+          if (!pur) {
+            return NextResponse.json(
+              { ok: false, error: { code: "NOT_FOUND", message: "Purchase order not found for supplier" } },
+              { status: 404 }
+            );
+          }
+          if (amount > roundMoney(Number(pur.remaining_amount ?? 0))) {
+            return NextResponse.json(
+              { ok: false, error: { code: "OVERPAYMENT", message: "Payment exceeds remaining purchase balance" } },
+              { status: 422 }
+            );
+          }
+          purchaseRow = pur;
+        } else if (amount > roundMoney(Number(sup.outstanding_balance ?? 0))) {
+          return NextResponse.json(
+            { ok: false, error: { code: "OVERPAYMENT", message: "Payment exceeds supplier outstanding balance" } },
+            { status: 422 }
+          );
+        }
+
+        const { data: sp, error: spErr } = await admin
+          .from("supplier_payments")
+          .insert({
+            organization_id: orgId,
+            idempotency_key: parsed.idempotencyKey,
+            supplier_id: sup.id,
+            purchase_id: purchaseRow?.id ?? null,
+            payment_number: makeDocCode("PF"),
+            amount,
+            payment_method: parsed.paymentMethod,
+            payment_date: getAlgiersCurrentDateIso(),
+            notes: parsed.notes ?? null,
+            recorded_by: user.id,
+          })
+          .select("*")
+          .single();
+        if (spErr || !sp) {
+          return NextResponse.json(
+            { ok: false, error: { code: "CREATE_FAILED", message: "Unable to record supplier payment" } },
+            { status: 409 }
+          );
+        }
+
+        if (purchaseRow) {
+          const nextPaid = roundMoney(Number(purchaseRow.paid_amount ?? 0) + amount);
+          const nextRem = roundMoney(Math.max(0, Number(purchaseRow.total_amount ?? 0) - nextPaid));
+          const { data: updPur, error: purUpdErr } = await admin
+            .from("purchases")
+            .update({
+              paid_amount: nextPaid,
+              remaining_amount: nextRem,
+              payment_status: nextRem === 0 ? "PAID" : "PARTIAL",
+            })
+            .eq("id", purchaseRow.id)
+            .eq("organization_id", orgId)
+            .eq("paid_amount", purchaseRow.paid_amount)
+            .select("*")
+            .maybeSingle();
+          if (purUpdErr || !updPur) {
+            await admin.from("supplier_payments").delete().eq("id", sp.id).eq("organization_id", orgId);
+            return NextResponse.json(
+              { ok: false, error: { code: "CONFLICT", message: "Purchase balance changed concurrently" } },
+              { status: 409 }
+            );
+          }
+        }
+
+        const { data: updSup, error: supUpdErr } = await admin
+          .from("suppliers")
+          .update({
+            total_paid: roundMoney(Number(sup.total_paid ?? 0) + amount),
+            outstanding_balance: roundMoney(Math.max(0, Number(sup.outstanding_balance ?? 0) - amount)),
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", sup.id)
+          .eq("organization_id", orgId)
+          .eq("total_paid", sup.total_paid)
+          .select("*")
+          .maybeSingle();
+        if (supUpdErr || !updSup) {
+          return NextResponse.json(
+            { ok: false, error: { code: "CONFLICT", message: "Supplier balance changed concurrently" } },
+            { status: 409 }
+          );
+        }
+
+        const { error: cashErr } = await admin.from("cash_movements").insert({
+          organization_id: orgId,
+          idempotency_key: `cash-sp-${parsed.idempotencyKey}`,
+          movement_number: makeDocCode("TRES"),
+          direction: "OUT",
+          category: "SUPPLIER_PAYMENT",
+          amount,
+          payment_method: parsed.paymentMethod,
+          movement_date: getAlgiersCurrentDateIso(),
+          reference_type: "SUPPLIER_PAYMENT",
+          reference_id: sp.id,
+          description: `Paiement fournisseur ${sup.name}`,
+        });
+        if (cashErr) {
+          return NextResponse.json(
+            { ok: false, error: { code: "DB_ERROR", message: "Failed to record cash movement" } },
+            { status: 500 }
+          );
+        }
+
+        await writeAuditLog(admin, user, {
+          actionCode: "RECORD_SUPPLIER_PAYMENT",
+          entityType: "supplier_payment",
+          entityId: sp.id,
+          summaryAr: `دفع لمورد (${sup.name}) بقيمة ${amount} د.ج`,
+          summaryFr: `Paiement fournisseur (${sup.name}) — ${amount} DZD`,
+          metadata: { idempotencyKey: parsed.idempotencyKey, requestHash },
+        });
+
+        return NextResponse.json({ status: "COMMITTED", result: sp }, { status: 201 });
+      }
+
+      case "UPDATE_MODEL": {
+        const parsed = ModelUpdateSchema.parse(payload);
+        const { data: updated, error: updErr } = await admin
+          .from("models")
+          .update({
+            ...(parsed.nameAr !== undefined ? { name_ar: parsed.nameAr } : {}),
+            ...(parsed.nameFr !== undefined ? { name_fr: parsed.nameFr } : {}),
+            ...(parsed.defaultSellingPrice !== undefined
+              ? { suggested_selling_price: roundMoney(parsed.defaultSellingPrice) }
+              : {}),
+            ...(parsed.primaryImageUrl !== undefined ? { cover_image_url: parsed.primaryImageUrl } : {}),
+            ...(parsed.description !== undefined
+              ? { description_ar: parsed.description, description_fr: parsed.description }
+              : {}),
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", parsed.id)
+          .eq("organization_id", orgId)
+          .select("*")
+          .maybeSingle();
+        if (updErr) {
+          return NextResponse.json(
+            { ok: false, error: { code: "DB_ERROR", message: "Failed to update model" } },
+            { status: 500 }
+          );
+        }
+        if (!updated) {
+          return NextResponse.json(
+            { ok: false, error: { code: "NOT_FOUND", message: "Model not found" } },
+            { status: 404 }
+          );
+        }
+
+        await writeAuditLog(admin, user, {
+          actionCode: "UPDATE_MODEL",
+          entityType: "model",
+          entityId: updated.id,
+          summaryAr: `تحديث بيانات الموديل (${updated.code})`,
+          summaryFr: `Mise à jour du modèle (${updated.code})`,
+        });
+
+        return NextResponse.json({ status: "COMMITTED", result: updated });
+      }
+
+      case "DELETE_MODEL": {
+        const parsed = EntityIdSchema.parse(payload);
+        // Soft-archive to preserve referential integrity for historical orders and invoices
+        const { data: archived, error: archErr } = await admin
+          .from("models")
+          .update({ status: "ARCHIVED", updated_at: new Date().toISOString() })
+          .eq("id", parsed.id)
+          .eq("organization_id", orgId)
+          .select("*")
+          .maybeSingle();
+        if (archErr) {
+          return NextResponse.json(
+            { ok: false, error: { code: "DB_ERROR", message: "Failed to archive model" } },
+            { status: 500 }
+          );
+        }
+        if (!archived) {
+          return NextResponse.json(
+            { ok: false, error: { code: "NOT_FOUND", message: "Model not found" } },
+            { status: 404 }
+          );
+        }
+
+        await writeAuditLog(admin, user, {
+          actionCode: "DELETE_MODEL",
+          entityType: "model",
+          entityId: archived.id,
+          summaryAr: `أرشفة الموديل (${archived.code})`,
+          summaryFr: `Archivage du modèle (${archived.code})`,
+        });
+
+        return NextResponse.json({ status: "COMMITTED", result: archived });
+      }
+
+      case "ASSIGN_PRODUCTION_ORDER": {
+        const parsed = ProductionOrderAssignSchema.parse(payload);
+        const { data: existingOrd, error: ordErr } = await admin
+          .from("production_orders")
+          .select("id, order_number, status")
+          .eq("id", parsed.orderId)
+          .eq("organization_id", orgId)
+          .maybeSingle();
+        if (ordErr) {
+          return NextResponse.json(
+            { ok: false, error: { code: "DB_ERROR", message: "Failed to load production order" } },
+            { status: 500 }
+          );
+        }
+        if (!existingOrd) {
+          return NextResponse.json(
+            { ok: false, error: { code: "NOT_FOUND", message: "Production order not found" } },
+            { status: 404 }
+          );
+        }
+        if (existingOrd.status === "COMPLETED") {
+          return NextResponse.json(
+            { ok: false, error: { code: "ALREADY_COMPLETED", message: "Cannot reassign a completed production order" } },
+            { status: 422 }
+          );
+        }
+
+        const { data: updated, error: updErr } = await admin
+          .from("production_orders")
+          .update({ assigned_artisan: parsed.assignedNotes, updated_at: new Date().toISOString() })
+          .eq("id", existingOrd.id)
+          .eq("organization_id", orgId)
+          .select("*")
+          .single();
+        if (updErr || !updated) {
+          return NextResponse.json(
+            { ok: false, error: { code: "DB_ERROR", message: "Failed to assign production order" } },
+            { status: 500 }
+          );
+        }
+
+        await writeAuditLog(admin, user, {
+          actionCode: "ASSIGN_PRODUCTION_ORDER",
+          entityType: "production_order",
+          entityId: updated.id,
+          summaryAr: `إسناد أمر الإنتاج (${existingOrd.order_number})`,
+          summaryFr: `Affectation ordre de production (${existingOrd.order_number})`,
+        });
+
+        return NextResponse.json({ status: "COMMITTED", result: updated });
+      }
+
+      case "CREATE_FINISHED_PRODUCT": {
+        const parsed = FinishedProductCreateSchema.parse(payload);
+        const { data: model, error: modErr } = await admin
+          .from("models")
+          .select("id")
+          .eq("id", parsed.modelId)
+          .eq("organization_id", orgId)
+          .maybeSingle();
+        if (modErr) {
+          return NextResponse.json(
+            { ok: false, error: { code: "DB_ERROR", message: "Failed to verify garment model" } },
+            { status: 500 }
+          );
+        }
+        if (!model) {
+          return NextResponse.json(
+            { ok: false, error: { code: "NOT_FOUND", message: "Model not found" } },
+            { status: 404 }
+          );
+        }
+
+        const { data: fp, error: fpErr } = await admin
+          .from("finished_products")
+          .insert({
+            organization_id: orgId,
+            model_id: model.id,
+            sku: parsed.sku,
+            name_ar: parsed.nameAr,
+            name_fr: parsed.nameFr,
+            color_label: parsed.color,
+            size_label: parsed.size,
+            on_hand_qty: parsed.qty,
+            reserved_qty: 0,
+            available_qty: parsed.qty,
+            unit_cost: roundMoney(parsed.unitCost),
+            selling_price: roundMoney(parsed.sellingPrice),
+            primary_image_url: parsed.primaryImageUrl ?? null,
+          })
+          .select("*")
+          .single();
+        if (fpErr || !fp) {
+          return NextResponse.json(
+            { ok: false, error: { code: "CREATE_FAILED", message: "Unable to create finished product" } },
+            { status: 409 }
+          );
+        }
+
+        if (parsed.qty > 0) {
+          const { error: fsmErr } = await admin.from("finished_stock_movements").insert({
+            organization_id: orgId,
+            finished_product_id: fp.id,
+            idempotency_key: `fp-open-${fp.id}`,
+            movement_type: "OPENING_BALANCE",
+            direction: "IN",
+            quantity: parsed.qty,
+            unit_cost: roundMoney(parsed.unitCost),
+            reference_type: "FINISHED_PRODUCT",
+            reference_id: fp.id,
+            reason: `Opening stock for ${fp.sku}`,
+          });
+          if (fsmErr) {
+            return NextResponse.json(
+              { ok: false, error: { code: "DB_ERROR", message: "Failed to record opening finished stock movement" } },
+              { status: 500 }
+            );
+          }
+        }
+
+        await writeAuditLog(admin, user, {
+          actionCode: "CREATE_FINISHED_PRODUCT",
+          entityType: "finished_product",
+          entityId: fp.id,
+          summaryAr: `إضافة منتج جاهز (${fp.sku})`,
+          summaryFr: `Création produit fini (${fp.sku})`,
+        });
+
+        return NextResponse.json({ status: "COMMITTED", result: fp }, { status: 201 });
+      }
+
+      case "UPDATE_SALE": {
+        const parsed = SaleUpdateSchema.parse(payload);
+        const { data: updated, error: updErr } = await admin
+          .from("sales")
+          .update({ notes: parsed.notes })
+          .eq("id", parsed.id)
+          .eq("organization_id", orgId)
+          .select("*")
+          .maybeSingle();
+        if (updErr) {
+          return NextResponse.json(
+            { ok: false, error: { code: "DB_ERROR", message: "Failed to update sale" } },
+            { status: 500 }
+          );
+        }
+        if (!updated) {
+          return NextResponse.json(
+            { ok: false, error: { code: "NOT_FOUND", message: "Sale not found" } },
+            { status: 404 }
+          );
+        }
+
+        await writeAuditLog(admin, user, {
+          actionCode: "UPDATE_SALE",
+          entityType: "sale",
+          entityId: updated.id,
+          summaryAr: `تحديث ملاحظات البيع (${updated.sale_number})`,
+          summaryFr: `Mise à jour vente (${updated.sale_number})`,
+        });
+
+        return NextResponse.json({ status: "COMMITTED", result: updated });
+      }
+
+      case "CANCEL_SALE": {
+        const parsed = EntityIdSchema.parse(payload);
+        const { data: sale, error: saleErr } = await admin
+          .from("sales")
+          .select("*")
+          .eq("id", parsed.id)
+          .eq("organization_id", orgId)
+          .maybeSingle();
+        if (saleErr) {
+          return NextResponse.json(
+            { ok: false, error: { code: "DB_ERROR", message: "Failed to load sale" } },
+            { status: 500 }
+          );
+        }
+        if (!sale) {
+          return NextResponse.json(
+            { ok: false, error: { code: "NOT_FOUND", message: "Sale not found" } },
+            { status: 404 }
+          );
+        }
+        if (sale.status === "CANCELLED") {
+          return NextResponse.json({ status: "COMMITTED", result: sale, idempotentReplay: true });
+        }
+
+        // Atomically claim CANCELLED via CAS
+        const { data: cancelledSale, error: cancelErr } = await admin
+          .from("sales")
+          .update({ status: "CANCELLED" })
+          .eq("id", sale.id)
+          .eq("organization_id", orgId)
+          .neq("status", "CANCELLED")
+          .select("*")
+          .maybeSingle();
+        if (cancelErr || !cancelledSale) {
+          return NextResponse.json(
+            { ok: false, error: { code: "CONFLICT", message: "Sale was cancelled concurrently" } },
+            { status: 409 }
+          );
+        }
+
+        const { data: invoice } = await admin
+          .from("invoices")
+          .select("*, invoice_items(*)")
+          .eq("sale_id", sale.id)
+          .eq("organization_id", orgId)
+          .maybeSingle();
+
+        if (invoice) {
+          const { error: invCancelErr } = await admin
+            .from("invoices")
+            .update({
+              document_status: "CANCELLED",
+              remaining_balance: 0,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", invoice.id)
+            .eq("organization_id", orgId);
+          if (invCancelErr) {
+            return NextResponse.json(
+              { ok: false, error: { code: "DB_ERROR", message: "Failed to cancel linked invoice" } },
+              { status: 500 }
+            );
+          }
+
+          const items = (invoice as { invoice_items?: Array<{ finished_product_id: string | null; quantity: number; unit_cost_snapshot: number }> }).invoice_items || [];
+          for (const it of items) {
+            if (!it.finished_product_id || it.quantity <= 0) continue;
+            const { data: fp } = await admin
+              .from("finished_products")
+              .select("id, on_hand_qty, reserved_qty")
+              .eq("id", it.finished_product_id)
+              .eq("organization_id", orgId)
+              .maybeSingle();
+            if (!fp) continue;
+            const nextOnHand = Number(fp.on_hand_qty ?? 0) + it.quantity;
+            const nextAvail = Math.max(0, nextOnHand - Number(fp.reserved_qty ?? 0));
+            const { error: restockErr } = await admin
+              .from("finished_products")
+              .update({
+                on_hand_qty: nextOnHand,
+                available_qty: nextAvail,
+                updated_at: new Date().toISOString(),
+              })
+              .eq("id", fp.id)
+              .eq("organization_id", orgId)
+              .eq("on_hand_qty", fp.on_hand_qty);
+            if (restockErr) {
+              return NextResponse.json(
+                { ok: false, error: { code: "CONFLICT", message: "Stock changed concurrently during sale cancellation" } },
+                { status: 409 }
+              );
+            }
+            await admin.from("finished_stock_movements").insert({
+              organization_id: orgId,
+              finished_product_id: fp.id,
+              idempotency_key: `cancel-sale-${sale.id}-${fp.id}`,
+              movement_type: "SALE_CANCEL_RESTOCK",
+              direction: "IN",
+              quantity: it.quantity,
+              unit_cost: Number(it.unit_cost_snapshot ?? 0),
+              reference_type: "SALE_CANCEL",
+              reference_id: sale.id,
+              reason: `Cancelled sale ${sale.sale_number}`,
+            });
+          }
+
+          if (invoice.customer_id) {
+            const { data: cust } = await admin
+              .from("customers")
+              .select("total_spent, outstanding_balance")
+              .eq("id", invoice.customer_id)
+              .eq("organization_id", orgId)
+              .maybeSingle();
+            if (cust) {
+              await admin
+                .from("customers")
+                .update({
+                  total_spent: roundMoney(Math.max(0, Number(cust.total_spent ?? 0) - Number(invoice.total_amount ?? 0))),
+                  outstanding_balance: roundMoney(
+                    Math.max(0, Number(cust.outstanding_balance ?? 0) - Number(invoice.remaining_balance ?? 0))
+                  ),
+                  updated_at: new Date().toISOString(),
+                })
+                .eq("id", invoice.customer_id)
+                .eq("organization_id", orgId);
+            }
+          }
+        }
+
+        await writeAuditLog(admin, user, {
+          actionCode: "CANCEL_SALE",
+          entityType: "sale",
+          entityId: sale.id,
+          summaryAr: `إلغاء عملية البيع (${sale.sale_number}) وإرجاع المخزون`,
+          summaryFr: `Annulation vente (${sale.sale_number}) et retour stock`,
+        });
+
+        return NextResponse.json({ status: "COMMITTED", result: cancelledSale });
+      }
+
+      case "RECORD_REFUND":
+      case "PROCESS_REFUND": {
+        const parsed = RefundCreateSchema.parse(payload);
+        const { data: replay } = await admin
+          .from("refunds")
+          .select("*")
+          .eq("organization_id", orgId)
+          .eq("idempotency_key", parsed.idempotencyKey)
+          .maybeSingle();
+        if (replay) {
+          return NextResponse.json({ status: "COMMITTED", result: replay, idempotentReplay: true });
+        }
+
+        const { data: inv, error: invErr } = await admin
+          .from("invoices")
+          .select("*")
+          .eq("id", parsed.invoiceId)
+          .eq("organization_id", orgId)
+          .maybeSingle();
+        if (invErr) {
+          return NextResponse.json(
+            { ok: false, error: { code: "DB_ERROR", message: "Failed to load invoice" } },
+            { status: 500 }
+          );
+        }
+        if (!inv) {
+          return NextResponse.json(
+            { ok: false, error: { code: "NOT_FOUND", message: "Invoice not found" } },
+            { status: 404 }
+          );
+        }
+
+        const amount = roundMoney(parsed.amount);
+        const currentPaid = roundMoney(Number(inv.paid_amount ?? 0));
+        const currentRefunded = roundMoney(Number(inv.refunded_amount ?? 0));
+        const netPaid = roundMoney(Math.max(0, currentPaid - currentRefunded));
+        if (amount > netPaid) {
+          return NextResponse.json(
+            { ok: false, error: { code: "REFUND_EXCEEDS_PAID", message: "Refund amount cannot exceed net paid amount" } },
+            { status: 422 }
+          );
+        }
+
+        const nextRefunded = roundMoney(currentRefunded + amount);
+        const calc = calculateInvoicePaymentStatus({
+          totalAmount: Number(inv.total_amount ?? 0),
+          paidAmount: currentPaid,
+          refundedAmount: nextRefunded,
+          dueDateIso: inv.due_date || getAlgiersCurrentDateIso(),
+        });
+
+        // Claim refunded_amount atomically via CAS before creating refund record
+        const { data: updatedInv, error: invUpdErr } = await admin
+          .from("invoices")
+          .update({
+            refunded_amount: nextRefunded,
+            remaining_balance: calc.remainingBalance,
+            payment_status: calc.paymentStatus,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", inv.id)
+          .eq("organization_id", orgId)
+          .eq("refunded_amount", inv.refunded_amount)
+          .select("*")
+          .maybeSingle();
+        if (invUpdErr || !updatedInv) {
+          return NextResponse.json(
+            { ok: false, error: { code: "CONFLICT", message: "Invoice refund state changed concurrently" } },
+            { status: 409 }
+          );
+        }
+
+        const refundDate = parsed.refundDate || getAlgiersCurrentDateIso();
+        const shouldRestock =
+          parsed.returnCondition === "RESTOCK" && Boolean(parsed.finishedProductId) && parsed.returnedQuantity > 0;
+
+        const { data: refundRow, error: refErr } = await admin
+          .from("refunds")
+          .insert({
+            organization_id: orgId,
+            idempotency_key: parsed.idempotencyKey,
+            invoice_id: inv.id,
+            customer_id: inv.customer_id,
+            refund_number: makeDocCode("AVO"),
+            amount,
+            refund_method: parsed.refundMethod,
+            refund_date: refundDate,
+            reason: parsed.reason,
+            restocked_to_inventory: shouldRestock,
+            processed_by: user.id,
+          })
+          .select("*")
+          .single();
+        if (refErr || !refundRow) {
+          await admin
+            .from("invoices")
+            .update({
+              refunded_amount: inv.refunded_amount,
+              remaining_balance: inv.remaining_balance,
+              payment_status: inv.payment_status,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", inv.id)
+            .eq("organization_id", orgId)
+            .eq("refunded_amount", nextRefunded);
+          return NextResponse.json(
+            { ok: false, error: { code: "CREATE_FAILED", message: "Unable to create refund" } },
+            { status: 409 }
+          );
+        }
+
+        if (shouldRestock && parsed.finishedProductId) {
+          const { data: fp } = await admin
+            .from("finished_products")
+            .select("id, on_hand_qty, reserved_qty, unit_cost")
+            .eq("id", parsed.finishedProductId)
+            .eq("organization_id", orgId)
+            .maybeSingle();
+          if (fp) {
+            const nextOnHand = Number(fp.on_hand_qty ?? 0) + parsed.returnedQuantity;
+            const nextAvail = Math.max(0, nextOnHand - Number(fp.reserved_qty ?? 0));
+            const { error: fpUpdErr } = await admin
+              .from("finished_products")
+              .update({
+                on_hand_qty: nextOnHand,
+                available_qty: nextAvail,
+                updated_at: new Date().toISOString(),
+              })
+              .eq("id", fp.id)
+              .eq("organization_id", orgId)
+              .eq("on_hand_qty", fp.on_hand_qty);
+            if (fpUpdErr) {
+              return NextResponse.json(
+                { ok: false, error: { code: "CONFLICT", message: "Finished stock changed concurrently during return" } },
+                { status: 409 }
+              );
+            }
+            await admin.from("finished_stock_movements").insert({
+              organization_id: orgId,
+              finished_product_id: fp.id,
+              idempotency_key: `ref-stock-${parsed.idempotencyKey}`,
+              movement_type: "CUSTOMER_RETURN_RESTOCK",
+              direction: "IN",
+              quantity: parsed.returnedQuantity,
+              unit_cost: Number(fp.unit_cost ?? 0),
+              reference_type: "REFUND",
+              reference_id: refundRow.id,
+              reason: parsed.reason,
+            });
+          }
+        }
+
+        const { error: cashErr } = await admin.from("cash_movements").insert({
+          organization_id: orgId,
+          idempotency_key: `cash-ref-${parsed.idempotencyKey}`,
+          movement_number: makeDocCode("TRES"),
+          direction: "OUT",
+          category: "CUSTOMER_REFUND",
+          amount,
+          payment_method: parsed.refundMethod,
+          movement_date: refundDate,
+          reference_type: "REFUND",
+          reference_id: refundRow.id,
+          description: `Remboursement facture ${inv.invoice_number}`,
+        });
+        if (cashErr) {
+          return NextResponse.json(
+            { ok: false, error: { code: "DB_ERROR", message: "Failed to record refund cash movement" } },
+            { status: 500 }
+          );
+        }
+
+        await writeAuditLog(admin, user, {
+          actionCode: "RECORD_REFUND",
+          entityType: "refund",
+          entityId: refundRow.id,
+          summaryAr: `استرجاع مبلغ (${refundRow.refund_number}) بقيمة ${amount} د.ج`,
+          summaryFr: `Remboursement (${refundRow.refund_number}) — ${amount} DZD`,
+          metadata: { idempotencyKey: parsed.idempotencyKey, requestHash },
+        });
+
+        return NextResponse.json({ status: "COMMITTED", result: refundRow }, { status: 201 });
       }
 
       default:

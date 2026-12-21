@@ -122,7 +122,7 @@ export const ModelCreateSchema = z.object({
   expectedProductionHours: z.number().positive().default(8),
   estimatedLaborCost: z.number().nonnegative().default(3000),
   defaultSellingPrice: z.number().positive(),
-  primaryImageUrl: z.string().optional(),
+  primaryImageUrl: z.string().nullable().optional(),
   bomItems: z
     .array(
       z.object({

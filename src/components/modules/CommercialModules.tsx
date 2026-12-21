@@ -195,16 +195,18 @@ export function CustomersView({
   lang,
   t,
   addCustomer,
-}: CommercialSharedProps & { addCustomer: (c: any) => void }) {
+}: CommercialSharedProps & { addCustomer: (c: any) => Promise<{ ok: boolean } | void> }) {
   const [showAdd, setShowAdd] = useState(false);
   const [form, setForm] = useState({ name: "", city: "", phone: "", tier: "VIP Couture", measurements: "" });
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name.trim()) return;
-    addCustomer(form);
-    setForm({ name: "", city: "", phone: "", tier: "VIP Couture", measurements: "" });
-    setShowAdd(false);
+    const res = await addCustomer(form);
+    if (res?.ok) {
+      setForm({ name: "", city: "", phone: "", tier: "VIP Couture", measurements: "" });
+      setShowAdd(false);
+    }
   };
 
   return (
@@ -257,18 +259,20 @@ export function FinanceView({
   lang,
   t,
   addExpense,
-}: CommercialSharedProps & { addExpense: (e: any) => void }) {
+}: CommercialSharedProps & { addExpense: (e: any) => Promise<{ ok: boolean } | void> }) {
   const isAr = lang === "ar";
   const [labelAr, setLabelAr] = useState("");
   const [category, setCategory] = useState("Atelier");
   const [amount, setAmount] = useState(15000);
   const [method, setMethod] = useState("CASH");
 
-  const handleAdd = (e: React.FormEvent) => {
+  const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!labelAr.trim()) return;
-    addExpense({ category, labelAr: labelAr.trim(), labelFr: labelAr.trim(), amount: Number(amount) || 0, method });
-    setLabelAr("");
+    const res = await addExpense({ category, labelAr: labelAr.trim(), labelFr: labelAr.trim(), amount: Number(amount) || 0, method });
+    if (res?.ok) {
+      setLabelAr("");
+    }
   };
 
   return (
@@ -389,18 +393,20 @@ export function SettingsView({
   authUser: AuthUserSession | null;
   onOpenLogin: () => void;
   onLogout: () => void;
-  updateWorkshopSettings: (patch: any) => void;
+  updateWorkshopSettings: (patch: any) => Promise<{ ok: boolean } | void>;
 }) {
   const [name, setName] = useState(state.workshop.name);
   const [address, setAddress] = useState(state.workshop.address);
   const [taxId, setTaxId] = useState(state.workshop.taxId);
   const [saved, setSaved] = useState(false);
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateWorkshopSettings({ name, address, taxId });
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
+    const res = await updateWorkshopSettings({ name, address, taxId });
+    if (res?.ok) {
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2000);
+    }
   };
 
   return (

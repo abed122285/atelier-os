@@ -182,16 +182,18 @@ export default function AtelierAppShell() {
 
   const handleCheckoutPos = async () => {
     if (posCart.length === 0) return;
-    await completeSale({
-      customerId: posCustomerId || state.customers[0]?.id || "",
+    const res = await completeSale({
+      customerId: posCustomerId || "WALKIN",
       items: posCart,
       discount: posDiscount,
       paidAmount: posNetTotal,
       method: posMethod,
     });
-    setPosCart([]);
-    setPosDiscount(0);
-    setActiveTab("invoices");
+    if (res?.ok) {
+      setPosCart([]);
+      setPosDiscount(0);
+      setActiveTab("invoices");
+    }
   };
 
   const activeNav = visibleNavItems.find((n) => n.key === activeTab) || visibleNavItems[0] || NAV_ITEMS[0];

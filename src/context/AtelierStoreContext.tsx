@@ -104,6 +104,8 @@ export interface ProductionOrderItem {
   progress: number;
   artisan: string;
   dueDate: string;
+  laborCost?: number;
+  overheadCost?: number;
   totalCost: number;
   packagingCost: number;
 }
@@ -310,6 +312,8 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
                 progress: po.status === "COMPLETED" ? 100 : 50,
                 artisan: po.assigned_artisan || "",
                 dueDate: po.due_date || getAlgiersDateIso(),
+                laborCost: Number(po.labor_cost_total ?? 0),
+                overheadCost: Number(po.overhead_cost_total ?? 0),
                 totalCost: Number(po.total_order_cost ?? 0),
                 packagingCost: Number(po.packaging_cost_total ?? 0),
               }))
@@ -447,7 +451,7 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
   );
 
   const addMaterial = async (mat: Omit<MaterialItem, "id">) => {
-    await dispatchMutation("CREATE_MATERIAL", {
+    return dispatchMutation("CREATE_MATERIAL", {
       sku: mat.code,
       nameAr: mat.nameAr,
       nameFr: mat.nameFr || mat.nameAr,
@@ -463,7 +467,7 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
   };
 
   const updateMaterial = async (mat: MaterialItem) => {
-    await dispatchMutation("UPDATE_MATERIAL", {
+    return dispatchMutation("UPDATE_MATERIAL", {
       id: mat.id,
       sku: mat.code,
       nameAr: mat.nameAr,
@@ -479,8 +483,8 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
 
   const adjustStock = async (materialId: string, delta: number, reason: string) => {
     const qty = Math.abs(Number(delta) || 0);
-    if (qty <= 0) return;
-    await dispatchMutation("ADJUST_MATERIAL_STOCK", {
+    if (qty <= 0) return { ok: false };
+    return dispatchMutation("ADJUST_MATERIAL_STOCK", {
       materialId,
       direction: delta >= 0 ? "IN" : "OUT",
       quantity: qty,
@@ -490,7 +494,7 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
   };
 
   const addSupplier = async (sup: { name: string; city: string; phone: string; specialty: string }) => {
-    await dispatchMutation("CREATE_SUPPLIER", {
+    return dispatchMutation("CREATE_SUPPLIER", {
       name: sup.name,
       phone: sup.phone,
       city: sup.city || "Alger",
@@ -513,11 +517,11 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
           ? "أضف مادة أولية واحدة على الأقل قبل تسجيل فاتورة شراء."
           : "Ajoutez au moins une matière première avant d'enregistrer un achat."
       );
-      return;
+      return { ok: false };
     }
     const qty = Math.max(1, Number(p.quantity) || 1);
     const unitPrice = Number((Number(p.total) / qty).toFixed(2));
-    await dispatchMutation("CREATE_AND_RECEIVE_PURCHASE", {
+    return dispatchMutation("CREATE_AND_RECEIVE_PURCHASE", {
       supplierId: p.supplierId,
       purchaseDate: getAlgiersDateIso(),
       paymentMethod: "CASH",
@@ -530,7 +534,24 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
   };
 
   const addModel = async (mod: any) => {
-    await dispatchMutation("CREATE_MODEL_WITH_BOM", {
+    const bomItems = Array.isArray(mod.bom)
+      ? mod.bom.map((b: any) => ({
+          materialId: b.materialId,
+          quantityPerUnit: Number(b.qtyPerUnit) || 1,
+          wastagePercent: Number(b.wastePct) || 0,
+        }))
+      : [];
+
+    if (bomItems.length === 0) {
+      setToastError(
+        lang === "ar"
+          ? "يجب إضافة مادة أولية واحدة على الأقل إلى المخزون لإنشاء بطاقة BOM للموديل."
+          : "Ajoutez au moins une matière première avant de créer un modèle avec BOM."
+      );
+      return { ok: false };
+    }
+
+    return dispatchMutation("CREATE_MODEL_WITH_BOM", {
       code: mod.code,
       nameAr: mod.nameAr,
       nameFr: mod.nameFr || mod.nameAr,
@@ -540,14 +561,8 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
       expectedProductionHours: Number(mod.expectedProductionHours) || 6,
       estimatedLaborCost: Number(mod.laborCost) || 0,
       defaultSellingPrice: Number(mod.retailPrice) || 0,
-      primaryImageUrl: mod.image || null,
-      bomItems: Array.isArray(mod.bom)
-        ? mod.bom.map((b: any) => ({
-            materialId: b.materialId,
-            quantityPerUnit: Number(b.qtyPerUnit) || 1,
-            wastagePercent: Number(b.wastePct) || 0,
-          }))
-        : [],
+      primaryImageUrl: mod.image || undefined,
+      bomItems,
     });
   };
 
@@ -560,7 +575,7 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
     dueDate: string;
     packagingCost: number;
   }) => {
-    await dispatchMutation("CREATE_PRODUCTION_ORDER", {
+    return dispatchMutation("CREATE_PRODUCTION_ORDER", {
       modelId: orderInput.modelId,
       color: orderInput.color || "Noir",
       size: orderInput.size || "M",
@@ -574,14 +589,15 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
 
   const advanceProductionStage = async (orderId: string) => {
     const order = state.productionOrders.find((p) => p.id === orderId);
-    if (!order) return;
-    await dispatchMutation("COMPLETE_PRODUCTION_ORDER", {
+    if (!order) return { ok: false };
+    // Send direct labor cost only (never totalCost, which already includes overheadCost)
+    return dispatchMutation("COMPLETE_PRODUCTION_ORDER", {
       productionOrderId: orderId,
       producedQty: order.qty,
       acceptedQty: order.qty,
       rejectedQty: 0,
       wastePercent: 0,
-      directLaborCost: order.totalCost || 0,
+      directLaborCost: order.laborCost ?? 0,
       idempotencyKey: makeIdempotencyKey("poc"),
     });
   };
@@ -593,7 +609,7 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
     paidAmount: number;
     method: string;
   }) => {
-    await dispatchMutation("CREATE_POS_SALE", {
+    return dispatchMutation("CREATE_POS_SALE", {
       customerId: saleInput.customerId || "WALKIN",
       paymentMethod: saleInput.method || "CASH",
       orderDiscountAmount: Number(saleInput.discount) || 0,
@@ -609,7 +625,7 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
   };
 
   const recordInvoicePayment = async (invoiceId: string, amount: number, method: string) => {
-    await dispatchMutation("RECORD_PAYMENT", {
+    return dispatchMutation("RECORD_PAYMENT", {
       invoiceId,
       amount: Number(amount) || 0,
       paymentMethod: method || "CASH",
@@ -625,7 +641,7 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
     tier: string;
     measurements: string;
   }) => {
-    await dispatchMutation("CREATE_CUSTOMER", {
+    return dispatchMutation("CREATE_CUSTOMER", {
       fullName: cust.name,
       phone: cust.phone,
       wilaya: cust.city || "Alger",
@@ -641,7 +657,7 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
     amount: number;
     method: string;
   }) => {
-    await dispatchMutation("RECORD_EXPENSE", {
+    return dispatchMutation("RECORD_EXPENSE", {
       categoryId: exp.category || "EXPENSE",
       titleAr: exp.labelAr,
       titleFr: exp.labelFr || exp.labelAr,
@@ -653,7 +669,7 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
   };
 
   const updateWorkshopSettings = async (patch: { name?: string; address?: string; taxId?: string }) => {
-    await dispatchMutation("UPDATE_WORKSHOP_SETTINGS", {
+    return dispatchMutation("UPDATE_WORKSHOP_SETTINGS", {
       workshopNameAr: patch.name,
       workshopNameFr: patch.name,
       addressAr: patch.address,

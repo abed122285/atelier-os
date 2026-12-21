@@ -129,9 +129,9 @@ export function InventoryView({
   filteredMaterials: MaterialItem[];
   lang: Language;
   t: (ar: string, fr: string) => string;
-  addMaterial: (m: any) => void;
-  updateMaterial: (m: any) => void;
-  adjustStock: (id: string, delta: number, reason: string) => void;
+  addMaterial: (m: any) => Promise<{ ok: boolean } | void>;
+  updateMaterial: (m: any) => Promise<{ ok: boolean } | void>;
+  adjustStock: (id: string, delta: number, reason: string) => Promise<{ ok: boolean } | void>;
 }) {
   const isAr = lang === "ar";
   const [showAdd, setShowAdd] = useState(false);
@@ -149,10 +149,10 @@ export function InventoryView({
     location: "RACK-A1",
   });
 
-  const handleSaveNew = (e: React.FormEvent) => {
+  const handleSaveNew = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.nameAr.trim()) return;
-    addMaterial({
+    const res = await addMaterial({
       code: form.code.trim() || `MAT-${Date.now().toString().slice(-4)}`,
       nameAr: form.nameAr.trim(),
       nameFr: form.nameFr.trim() || form.nameAr.trim(),
@@ -165,8 +165,10 @@ export function InventoryView({
       supplierId: "",
       location: form.location,
     });
-    setShowAdd(false);
-    setForm({ code: "", nameAr: "", nameFr: "", category: "Fabric", unit: "m", stock: 10, minStock: 5, cost: 3000, color: "Noir", location: "RACK-A1" });
+    if (res?.ok) {
+      setShowAdd(false);
+      setForm({ code: "", nameAr: "", nameFr: "", category: "Fabric", unit: "m", stock: 10, minStock: 5, cost: 3000, color: "Noir", location: "RACK-A1" });
+    }
   };
 
   return (
@@ -206,7 +208,7 @@ export function InventoryView({
             <input value={editing.nameAr} onChange={(e) => setEditing({ ...editing, nameAr: e.target.value })} className="px-3 py-2 rounded-xl border border-[#C8A45D]/30 bg-transparent" />
             <input type="number" value={editing.cost} onChange={(e) => setEditing({ ...editing, cost: Number(e.target.value) })} className="px-3 py-2 rounded-xl border border-[#C8A45D]/30 bg-transparent font-mono" />
             <div className="flex gap-2">
-              <button type="button" onClick={() => { updateMaterial(editing); setEditing(null); }} className="flex-1 py-2 rounded-xl bg-[#9E772F] text-white font-bold">{t("تحديث", "Mettre à jour")}</button>
+              <button type="button" onClick={async () => { const res = await updateMaterial(editing); if (res?.ok) setEditing(null); }} className="flex-1 py-2 rounded-xl bg-[#9E772F] text-white font-bold">{t("تحديث", "Mettre à jour")}</button>
               <button type="button" onClick={() => setEditing(null)} className="px-3 py-2 rounded-xl border border-[#C8A45D]/30">{t("إغلاق", "Fermer")}</button>
             </div>
           </div>
@@ -274,19 +276,21 @@ export function PurchasesView({
   lang,
   t,
   addPurchase,
-}: ModuleSharedProps & { addPurchase: (p: any) => void }) {
+}: ModuleSharedProps & { addPurchase: (p: any) => Promise<{ ok: boolean } | void> }) {
   const [showAdd, setShowAdd] = useState(false);
   const [supplierId, setSupplierId] = useState(state.suppliers[0]?.id || "");
   const [itemsSummary, setItemsSummary] = useState("");
   const [total, setTotal] = useState(50000);
   const [paid, setPaid] = useState(50000);
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!itemsSummary.trim()) return;
-    addPurchase({ supplierId, itemsSummary: itemsSummary.trim(), total: Number(total), paid: Number(paid) });
-    setItemsSummary("");
-    setShowAdd(false);
+    const res = await addPurchase({ supplierId, itemsSummary: itemsSummary.trim(), total: Number(total), paid: Number(paid) });
+    if (res?.ok) {
+      setItemsSummary("");
+      setShowAdd(false);
+    }
   };
 
   return (
@@ -355,16 +359,18 @@ export function SuppliersView({
   lang,
   t,
   addSupplier,
-}: ModuleSharedProps & { addSupplier: (s: any) => void }) {
+}: ModuleSharedProps & { addSupplier: (s: any) => Promise<{ ok: boolean } | void> }) {
   const [showAdd, setShowAdd] = useState(false);
   const [form, setForm] = useState({ name: "", city: "", phone: "", specialty: "" });
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name.trim()) return;
-    addSupplier(form);
-    setForm({ name: "", city: "", phone: "", specialty: "" });
-    setShowAdd(false);
+    const res = await addSupplier(form);
+    if (res?.ok) {
+      setForm({ name: "", city: "", phone: "", specialty: "" });
+      setShowAdd(false);
+    }
   };
 
   return (

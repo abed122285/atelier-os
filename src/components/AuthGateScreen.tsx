@@ -34,10 +34,11 @@ export function AuthGateScreen({ loading = false }: { loading?: boolean }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
 
       if (!res.ok) {
-        if (json?.mfaRequired || json?.error?.code === "MFA_REQUIRED") {
+        const code = json?.error?.code;
+        if (json?.mfaRequired || code === "MFA_REQUIRED") {
           setMfaStep(true);
           setErrorMsg(
             lang === "ar"
@@ -46,7 +47,7 @@ export function AuthGateScreen({ loading = false }: { loading?: boolean }) {
           );
           return;
         }
-        if (json?.error?.code === "INVALID_MFA_CODE") {
+        if (code === "INVALID_MFA_CODE") {
           setMfaStep(true);
           setErrorMsg(
             lang === "ar"
@@ -55,7 +56,7 @@ export function AuthGateScreen({ loading = false }: { loading?: boolean }) {
           );
           return;
         }
-        if (json?.error?.code === "RATE_LIMITED") {
+        if (res.status === 429 || code === "RATE_LIMITED") {
           setErrorMsg(
             lang === "ar"
               ? "محاولات كثيرة جداً. يرجى الانتظار 15 دقيقة قبل إعادة المحاولة."
@@ -63,9 +64,33 @@ export function AuthGateScreen({ loading = false }: { loading?: boolean }) {
           );
           return;
         }
+        if (res.status === 422 || code === "INVALID_INPUT") {
+          setErrorMsg(
+            lang === "ar"
+              ? "صيغة اسم المستخدم أو البريد الإلكتروني أو كلمة المرور غير صالحة."
+              : "Format d'identifiant, d'e-mail ou de mot de passe invalide."
+          );
+          return;
+        }
+        if (res.status === 403 || code === "MEMBERSHIP_SUSPENDED") {
+          setErrorMsg(
+            lang === "ar"
+              ? "عضوية هذا الحساب في الدار موقوفة. تواصل مع المالكة."
+              : "L'adhésion de ce compte est suspendue. Contactez la direction."
+          );
+          return;
+        }
+        if (res.status >= 500 || code === "AUTH_CONFIG_ERROR" || code === "DB_ERROR" || code === "AUTH_UPSTREAM_ERROR" || code === "AUTH_ERROR" || code === "SESSION_STAMP_FAILED") {
+          setErrorMsg(
+            lang === "ar"
+              ? "خطأ في إعدادات أو خادم المصادقة. يرجى التحقق من حالة الخادم (/api/auth/health)."
+              : "Erreur serveur ou de configuration d'authentification (/api/auth/health)."
+          );
+          return;
+        }
         setErrorMsg(
           lang === "ar"
-            ? "اسم المستخدم أو كلمة المرور غير صحيحة أو الحساب معطل."
+            ? "اسم المستخدم/البريد الإلكتروني أو كلمة المرور غير صحيحة أو الحساب معطل."
             : "Identifiants incorrects ou compte désactivé."
         );
         return;
@@ -225,7 +250,7 @@ export function AuthGateScreen({ loading = false }: { loading?: boolean }) {
                       htmlFor="login-username"
                       className="block text-xs font-semibold mb-1.5"
                     >
-                      {lang === "ar" ? "اسم المستخدم" : "Nom d'utilisateur"}
+                      {lang === "ar" ? "اسم المستخدم أو البريد الإلكتروني" : "Identifiant ou e-mail"}
                     </label>
                     <input
                       id="login-username"
@@ -235,7 +260,7 @@ export function AuthGateScreen({ loading = false }: { loading?: boolean }) {
                       dir="ltr"
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
-                      placeholder="afaf_owner"
+                      placeholder="afaf_owner / user@example.com"
                       className={`w-full rounded-xl border px-3.5 py-2.5 text-sm transition-colors ${
                         isDark
                           ? "bg-[#0B0B0D] border-[#272529] text-white placeholder:text-[#666]"

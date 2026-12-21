@@ -15,7 +15,7 @@ export function ModelsView({
   lang,
   t,
   addModel,
-}: ProductionSharedProps & { addModel: (m: any) => void }) {
+}: ProductionSharedProps & { addModel: (m: any) => Promise<{ ok: boolean } | void> }) {
   const isAr = lang === "ar";
   const [showAdd, setShowAdd] = useState(false);
   const [form, setForm] = useState({ code: "", nameAr: "", nameFr: "", category: "Abaya Couture", laborCost: 15000, retailPrice: 60000 });
@@ -28,10 +28,10 @@ export function ModelsView({
     }, 0);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.nameAr.trim()) return;
-    addModel({
+    const res = await addModel({
       code: form.code.trim() || `MDL-${Date.now().toString().slice(-4)}`,
       nameAr: form.nameAr.trim(),
       nameFr: form.nameFr.trim() || form.nameAr.trim(),
@@ -43,8 +43,10 @@ export function ModelsView({
       image: "/assets/abaya_black.webp",
       bom: state.materials[0] ? [{ materialId: state.materials[0].id, qtyPerUnit: 3.5, wastePct: 5 }] : [],
     });
-    setShowAdd(false);
-    setForm({ code: "", nameAr: "", nameFr: "", category: "Abaya Couture", laborCost: 15000, retailPrice: 60000 });
+    if (res?.ok) {
+      setShowAdd(false);
+      setForm({ code: "", nameAr: "", nameFr: "", category: "Abaya Couture", laborCost: 15000, retailPrice: 60000 });
+    }
   };
 
   return (
@@ -135,8 +137,8 @@ export function ProductionView({
   createProductionOrder,
   advanceProductionStage,
 }: ProductionSharedProps & {
-  createProductionOrder: (payload: any) => void;
-  advanceProductionStage: (orderId: string) => void;
+  createProductionOrder: (payload: any) => Promise<{ ok: boolean } | void>;
+  advanceProductionStage: (orderId: string) => Promise<{ ok: boolean } | void>;
 }) {
   const isAr = lang === "ar";
   const [showAdd, setShowAdd] = useState(false);
@@ -146,10 +148,12 @@ export function ProductionView({
   const [qty, setQty] = useState(3);
   const [artisan, setArtisan] = useState("فاطمة الزهراء");
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    createProductionOrder({ modelId, size, color, qty: Number(qty) || 1, artisan });
-    setShowAdd(false);
+    const res = await createProductionOrder({ modelId, size, color, qty: Number(qty) || 1, artisan });
+    if (res?.ok) {
+      setShowAdd(false);
+    }
   };
 
   return (
