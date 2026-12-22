@@ -6,7 +6,8 @@ import { LucideIcon, LucideIconName } from "@/components/icons/LucideIcons";
 import { BlurText } from "@/components/react-bits/BlurText";
 import { AuthGateScreen } from "@/components/AuthGateScreen";
 import { AtelierEmptyState } from "@/components/ui/AtelierEmptyState";
-import { DashboardView, InventoryView, PurchasesView, SuppliersView } from "@/components/modules/CoreModules";
+import { InventoryView, PurchasesView, SuppliersView } from "@/components/modules/CoreModules";
+import { DashboardV14 } from "@/components/modules/DashboardV14";
 import { ModelsCatalogView } from "@/components/modules/ModelsCatalogModule";
 import { ProductionView, FinishedProductsView } from "@/components/modules/ProductionModules";
 import {
@@ -245,7 +246,11 @@ export default function AtelierAppShell() {
     <div
       dir={isAr ? "rtl" : "ltr"}
       className={`min-h-screen flex flex-col md:flex-row ${
-        isDark ? "bg-[#0B0B0D] text-[#F6F2EB]" : "bg-[#FAF7F2] text-[#141210]"
+        activeTab === "dashboard"
+          ? "bg-[var(--v14-canvas)] text-[var(--v14-ink)]"
+          : isDark
+            ? "bg-[#0B0B0D] text-[#F6F2EB]"
+            : "bg-[#FAF7F2] text-[#141210]"
       }`}
     >
       {mobileDrawerOpen && (
@@ -342,7 +347,11 @@ export default function AtelierAppShell() {
       <div className="flex-1 flex flex-col min-w-0 pb-16 md:pb-0">
         <header
           className={`sticky top-0 z-30 border-b px-4 lg:px-6 py-3 flex flex-wrap items-center justify-between gap-3 ${
-            isDark ? "bg-[#141315]/95 border-[#272529]" : "bg-white/95 border-[#E8E0D2]"
+            activeTab === "dashboard"
+              ? "bg-[var(--v14-card)]/95 border-[var(--v14-border)]"
+              : isDark
+                ? "bg-[#141315]/95 border-[#272529]"
+                : "bg-white/95 border-[#E8E0D2]"
           }`}
         >
           <div className="flex items-center gap-3">
@@ -426,7 +435,13 @@ export default function AtelierAppShell() {
           )}
 
           {activeTab === "dashboard" && (
-            <DashboardView state={state} kpis={kpis} lang={lang} t={t} onNavigate={setActiveTab} />
+            <DashboardV14
+              onNavigate={setActiveTab}
+              onViewInvoice={(id) => {
+                setPreviewInvoiceId(id);
+                setActiveTab("invoices");
+              }}
+            />
           )}
 
           {activeTab === "inventory" && (
