@@ -83,7 +83,7 @@ export function AuthGateScreen({ loading = false }: { loading?: boolean }) {
         if (res.status >= 500 || code === "AUTH_CONFIG_ERROR" || code === "DB_ERROR" || code === "AUTH_UPSTREAM_ERROR" || code === "AUTH_ERROR" || code === "SESSION_STAMP_FAILED") {
           setErrorMsg(
             lang === "ar"
-              ? "خطأ في إعدادات أو خادم المصادقة. يرجى التحقق من حالة الخادم (/api/auth/health)."
+              ? "خطأ في إعدادات أو خادم المصادقة. يرجى التحقق من حالة الخادم (\u2066/api/auth/health\u2069)."
               : "Erreur serveur ou de configuration d'authentification (/api/auth/health)."
           );
           return;
