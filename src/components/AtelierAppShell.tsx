@@ -1,21 +1,22 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { useAtelierStore, formatDZD } from "@/context/AtelierStoreContext";
 import { LucideIcon, LucideIconName } from "@/components/icons/LucideIcons";
 import { BlurText } from "@/components/react-bits/BlurText";
 import { AuthGateScreen } from "@/components/AuthGateScreen";
 import { AtelierEmptyState } from "@/components/ui/AtelierEmptyState";
 import { DashboardView, InventoryView, PurchasesView, SuppliersView } from "@/components/modules/CoreModules";
-import { ModelsView, ProductionView, FinishedProductsView } from "@/components/modules/ProductionModules";
+import { ModelsCatalogView } from "@/components/modules/ModelsCatalogModule";
+import { ProductionView, FinishedProductsView } from "@/components/modules/ProductionModules";
 import {
   InvoicesView,
   PaymentsView,
   CustomersView,
   FinanceView,
   ReportsView,
-  SettingsView,
 } from "@/components/modules/CommercialModules";
+import { SettingsProView } from "@/components/modules/SettingsProView";
 import { UsersRbacView } from "@/components/modules/UsersRbacView";
 
 type ModuleKey =
@@ -83,18 +84,35 @@ export default function AtelierAppShell() {
     addSupplier,
     addPurchase,
     addModel,
+    updateModel,
+    archiveModel,
     createProductionOrder,
-    advanceProductionStage,
+    assignProductionOrder,
+    updateProductionOrderStage,
+    completeProductionOrder,
     completeSale,
     recordInvoicePayment,
     addCustomer,
     addExpense,
     updateWorkshopSettings,
+    upsertColor,
+    deleteColor,
+    upsertSize,
+    deleteSize,
+    upsertUnit,
+    deleteUnit,
+    upsertCategory,
+    deleteCategory,
+    upsertProductionStage,
+    deleteProductionStage,
+    upsertWarehouse,
+    deleteWarehouse,
   } = useAtelierStore();
 
   const [activeTab, setActiveTab] = useState<ModuleKey>("dashboard");
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [productionPreset, setProductionPreset] = useState<{ modelId: string; color?: string; size?: string } | null>(null);
 
   const [posCart, setPosCart] = useState<
     Array<{ variantId: string; code: string; nameAr: string; nameFr: string; size: string; color: string; qty: number; unitPrice: number }>
@@ -104,7 +122,20 @@ export default function AtelierAppShell() {
   const [posMethod, setPosMethod] = useState<string>("CASH");
 
   const [previewInvoiceId, setPreviewInvoiceId] = useState<string | null>(null);
-  const [printFormat, setPrintFormat] = useState<"a4" | "thermal">("a4");
+  const [printFormat, setPrintFormat] = useState<"a4" | "thermal">(state.workshop.defaultPrintFormat || "a4");
+
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
+      document.documentElement.lang = lang;
+    }
+  }, [lang]);
+
+  useEffect(() => {
+    if (state.workshop.defaultPrintFormat) {
+      setPrintFormat(state.workshop.defaultPrintFormat);
+    }
+  }, [state.workshop.defaultPrintFormat]);
 
   const isAr = lang === "ar";
   const isDark = theme === "dark";
@@ -401,6 +432,7 @@ export default function AtelierAppShell() {
           {activeTab === "inventory" && (
             <InventoryView
               filteredMaterials={filteredMaterials}
+              state={state}
               lang={lang}
               t={t}
               addMaterial={addMaterial}
@@ -417,7 +449,21 @@ export default function AtelierAppShell() {
             <SuppliersView state={state} kpis={kpis} lang={lang} t={t} addSupplier={addSupplier} />
           )}
 
-          {activeTab === "models" && <ModelsView state={state} lang={lang} t={t} addModel={addModel} />}
+          {activeTab === "models" && (
+            <ModelsCatalogView
+              state={state}
+              lang={lang}
+              t={t}
+              addModel={addModel}
+              updateModel={updateModel}
+              archiveModel={archiveModel}
+              upsertColor={upsertColor}
+              onLaunchProduction={(modelId, color, size) => {
+                setProductionPreset({ modelId, color, size });
+                setActiveTab("production");
+              }}
+            />
+          )}
 
           {activeTab === "production" && (
             <ProductionView
@@ -425,13 +471,18 @@ export default function AtelierAppShell() {
               lang={lang}
               t={t}
               createProductionOrder={createProductionOrder}
-              advanceProductionStage={advanceProductionStage}
+              assignProductionOrder={assignProductionOrder}
+              updateProductionOrderStage={updateProductionOrderStage}
+              completeProductionOrder={completeProductionOrder}
+              initialPreset={productionPreset}
+              onClearPreset={() => setProductionPreset(null)}
             />
           )}
 
           {activeTab === "finished" && (
             <FinishedProductsView
               filteredFinished={filteredFinished}
+              state={state}
               lang={lang}
               t={t}
               onAddToPos={(fp) => {
@@ -633,16 +684,26 @@ export default function AtelierAppShell() {
           {activeTab === "users" && <UsersRbacView />}
 
           {activeTab === "settings" && (
-            <SettingsView
+            <SettingsProView
               state={state}
-              kpis={kpis}
               lang={lang}
               t={t}
               syncStatus={syncStatus}
               authUser={authUser}
-              onOpenLogin={() => {}}
               onLogout={logout}
               updateWorkshopSettings={updateWorkshopSettings}
+              upsertColor={upsertColor}
+              deleteColor={deleteColor}
+              upsertSize={upsertSize}
+              deleteSize={deleteSize}
+              upsertUnit={upsertUnit}
+              deleteUnit={deleteUnit}
+              upsertCategory={upsertCategory}
+              deleteCategory={deleteCategory}
+              upsertProductionStage={upsertProductionStage}
+              deleteProductionStage={deleteProductionStage}
+              upsertWarehouse={upsertWarehouse}
+              deleteWarehouse={deleteWarehouse}
             />
           )}
         </main>

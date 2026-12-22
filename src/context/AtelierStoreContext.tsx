@@ -1,6 +1,17 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from "react";
+import {
+  AtelierColor,
+  AtelierSize,
+  AtelierUnit,
+  DEFAULT_ATELIER_COLORS,
+  DEFAULT_ATELIER_SIZES,
+  DEFAULT_ATELIER_UNITS,
+  DEFAULT_PRODUCTION_STAGES,
+  ProductionStage,
+  WarehouseItem,
+} from "@/lib/catalog";
 
 export type Language = "ar" | "fr";
 export type ThemeMode = "light" | "dark";
@@ -43,7 +54,9 @@ export interface MaterialItem {
   cost: number;
   color: string;
   supplierId: string;
+  warehouseId: string;
   location: string;
+  image?: string;
 }
 
 export interface SupplierItem {
@@ -57,11 +70,15 @@ export interface SupplierItem {
 
 export interface PurchaseItemRecord {
   id: string;
+  purchaseNumber?: string;
   supplierId: string;
+  warehouseId?: string;
+  lotReference?: string;
   date: string;
   total: number;
   paid: number;
   status: string;
+  receiptStatus?: string;
   itemsSummary: string;
 }
 
@@ -71,23 +88,35 @@ export interface ModelItem {
   nameAr: string;
   nameFr: string;
   category: string;
+  description?: string;
+  colors: string[];
   sizes: string[];
   laborCost: number;
   overheadCost: number;
   retailPrice: number;
+  status?: string;
   image: string;
-  bom: Array<{ materialId: string; qtyPerUnit: number; wastePct: number }>;
+  coverImageUrl: string;
+  frontImageUrl: string;
+  backImageUrl: string;
+  sideImageUrl: string;
+  detailImageUrl: string;
+  bom: Array<{ materialId: string; qtyPerUnit: number; wastePct: number; note?: string }>;
 }
 
 export interface FinishedProductItem {
   id: string;
   code: string;
+  barcode: string;
   modelId: string;
   nameAr: string;
   nameFr: string;
   size: string;
   color: string;
+  colorHex: string;
   stock: number;
+  availableQty: number;
+  reorderLevel: number;
   cost: number;
   price: number;
   image: string;
@@ -100,10 +129,16 @@ export interface ProductionOrderItem {
   size: string;
   color: string;
   qty: number;
+  acceptedQty?: number;
+  rejectedQty?: number;
+  status: string;
+  stageCode: string;
   stage: string;
   progress: number;
   artisan: string;
   dueDate: string;
+  qcNotes?: string;
+  scrapReason?: string;
   laborCost?: number;
   overheadCost?: number;
   totalCost: number;
@@ -154,6 +189,36 @@ export interface ExpenseItem {
   method: string;
 }
 
+export interface WorkshopSettingsState {
+  name: string;
+  nameAr: string;
+  nameFr: string;
+  city: string;
+  currency: string;
+  currencyDisplay: string;
+  timezone: string;
+  phone: string;
+  taxId: string;
+  taxIdNif: string;
+  taxIdNis: string;
+  rcNumber: string;
+  taxIdAi: string;
+  address: string;
+  addressAr: string;
+  addressFr: string;
+  logoUrl: string;
+  invoicePrefix: string;
+  nextInvoiceNumber: number;
+  defaultPaymentTerms: string;
+  invoiceFooterAr: string;
+  invoiceFooterFr: string;
+  defaultPrintFormat: "a4" | "thermal";
+  thermalWidthMm: number;
+  barcodeWidthMm: number;
+  barcodeHeightMm: number;
+  lowStockDefaultThreshold: number;
+}
+
 export interface AuthUserSession {
   id: string;
   organizationId?: string;
@@ -168,13 +233,39 @@ export interface AuthUserSession {
 const EMPTY_STATE = {
   workshop: {
     name: "دار عفاف الأصلي للأزياء الراقية — Maison AFAF EL ASSLI",
+    nameAr: "دار عفاف الأصلي للأزياء الراقية",
+    nameFr: "Maison AFAF EL ASSLI Haute Couture",
     city: "الجزائر العاصمة — Alger",
     currency: "DZD",
+    currencyDisplay: "DZD",
     timezone: "Africa/Algiers",
+    phone: "",
     taxId: "",
+    taxIdNif: "",
+    taxIdNis: "",
+    rcNumber: "",
+    taxIdAi: "",
     address: "الجزائر العاصمة — Alger",
-  },
+    addressAr: "الجزائر العاصمة",
+    addressFr: "Alger, Algérie",
+    logoUrl: "/assets/logo_afaf.webp",
+    invoicePrefix: "INV",
+    nextInvoiceNumber: 1,
+    defaultPaymentTerms: "IMMEDIATE",
+    invoiceFooterAr: "شكراً لاختياركم دار عفاف الأصلي للأزياء الراقية",
+    invoiceFooterFr: "Merci de votre confiance — Maison AFAF EL ASSLI",
+    defaultPrintFormat: "a4" as "a4" | "thermal",
+    thermalWidthMm: 80,
+    barcodeWidthMm: 50,
+    barcodeHeightMm: 30,
+    lowStockDefaultThreshold: 5,
+  } as WorkshopSettingsState,
   categories: [] as Array<{ id: string; code: string; domain: string; nameAr: string; nameFr: string }>,
+  warehouses: [] as WarehouseItem[],
+  colors: DEFAULT_ATELIER_COLORS as AtelierColor[],
+  sizes: DEFAULT_ATELIER_SIZES as AtelierSize[],
+  units: DEFAULT_ATELIER_UNITS as AtelierUnit[],
+  productionStages: DEFAULT_PRODUCTION_STAGES as ProductionStage[],
   materials: [] as MaterialItem[],
   suppliers: [] as SupplierItem[],
   purchases: [] as PurchaseItemRecord[],
@@ -228,15 +319,68 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
       if (json?.ok && json?.data) {
         setSyncStatus("synced");
         const d = json.data;
+
+        const mappedStages: ProductionStage[] =
+          Array.isArray(d.productionStages) && d.productionStages.length > 0
+            ? d.productionStages.map((s: any) => ({
+                id: s.id,
+                code: s.code,
+                nameAr: s.name_ar,
+                nameFr: s.name_fr,
+                sortOrder: Number(s.sort_order ?? 0),
+                colorHex: s.color_hex || "#A67C37",
+                isQcGate: Boolean(s.is_qc_gate),
+                isActive: s.is_active !== false,
+              }))
+            : DEFAULT_PRODUCTION_STAGES;
+
+        const bomByModel = new Map<string, ModelItem["bom"]>();
+        if (Array.isArray(d.billOfMaterials)) {
+          for (const bom of d.billOfMaterials) {
+            const items = Array.isArray(bom.bill_of_material_items)
+              ? bom.bill_of_material_items.map((it: any) => ({
+                  materialId: it.material_id,
+                  qtyPerUnit: Number(it.quantity_per_unit ?? 0),
+                  wastePct: Number(it.wastage_percent ?? 0),
+                  note: it.notes || "",
+                }))
+              : [];
+            bomByModel.set(bom.model_id, items);
+          }
+        }
+
+        const activeStageCodes = mappedStages.filter((s) => s.isActive).map((s) => s.code);
+
         setState((prev) => ({
           workshop: d.settings
             ? {
                 name: d.settings.workshop_name_ar || d.settings.workshop_name_fr || prev.workshop.name,
+                nameAr: d.settings.workshop_name_ar || prev.workshop.nameAr,
+                nameFr: d.settings.workshop_name_fr || prev.workshop.nameFr,
                 address: d.settings.address_ar || d.settings.address_fr || prev.workshop.address,
+                addressAr: d.settings.address_ar || prev.workshop.addressAr,
+                addressFr: d.settings.address_fr || prev.workshop.addressFr,
+                phone: d.settings.phone || "",
                 taxId: d.settings.tax_id_nif || "",
+                taxIdNif: d.settings.tax_id_nif || "",
+                taxIdNis: d.settings.tax_id_nis || "",
+                rcNumber: d.settings.rc_number || "",
+                taxIdAi: d.settings.tax_id_ai || "",
                 city: d.settings.address_fr || prev.workshop.city,
                 currency: d.settings.currency || "DZD",
+                currencyDisplay: d.settings.currency_display || d.settings.currency || "DZD",
                 timezone: d.settings.timezone || "Africa/Algiers",
+                logoUrl: d.settings.logo_url || "/assets/logo_afaf.webp",
+                invoicePrefix: d.settings.invoice_prefix || "INV",
+                nextInvoiceNumber: Number(d.settings.next_invoice_number ?? 1),
+                defaultPaymentTerms: d.settings.default_payment_terms || "IMMEDIATE",
+                invoiceFooterAr: d.settings.invoice_footer_ar || prev.workshop.invoiceFooterAr,
+                invoiceFooterFr: d.settings.invoice_footer_fr || prev.workshop.invoiceFooterFr,
+                defaultPrintFormat: d.settings.default_print_format === "thermal" ? "thermal" : "a4",
+                thermalWidthMm: Number(d.settings.thermal_width_mm ?? 80),
+                barcodeWidthMm: Number(d.settings.barcode_width_mm ?? 50),
+                barcodeHeightMm: Number(d.settings.barcode_height_mm ?? 30),
+                lowStockDefaultThreshold: Number(d.settings.low_stock_default_threshold ?? 5),
               }
             : prev.workshop,
           categories: Array.isArray(d.categories)
@@ -248,6 +392,52 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
                 nameFr: c.name_fr,
               }))
             : [],
+          warehouses: Array.isArray(d.warehouses)
+            ? d.warehouses.map((w: any) => ({
+                id: w.id,
+                code: w.code,
+                nameAr: w.name_ar,
+                nameFr: w.name_fr,
+                isDefault: Boolean(w.is_default),
+                locationAddress: w.location_address || "",
+              }))
+            : [],
+          colors:
+            Array.isArray(d.colors) && d.colors.length > 0
+              ? d.colors.map((c: any) => ({
+                  id: c.id,
+                  code: c.code,
+                  nameAr: c.name_ar,
+                  nameFr: c.name_fr,
+                  hexCode: c.hex_code || "#141210",
+                  isActive: c.is_active !== false,
+                  sortOrder: Number(c.sort_order ?? 0),
+                }))
+              : DEFAULT_ATELIER_COLORS,
+          sizes:
+            Array.isArray(d.sizes) && d.sizes.length > 0
+              ? d.sizes.map((s: any) => ({
+                  id: s.id,
+                  scaleName: s.scale_name || "STANDARD",
+                  code: s.code,
+                  labelAr: s.label_ar,
+                  labelFr: s.label_fr,
+                  sortOrder: Number(s.sort_order ?? 0),
+                  isActive: s.is_active !== false,
+                }))
+              : DEFAULT_ATELIER_SIZES,
+          units:
+            Array.isArray(d.units) && d.units.length > 0
+              ? d.units.map((u: any) => ({
+                  id: u.id,
+                  code: u.code,
+                  nameAr: u.name_ar,
+                  nameFr: u.name_fr,
+                  precision: Number(u.precision ?? 2),
+                  isActive: u.is_active !== false,
+                }))
+              : DEFAULT_ATELIER_UNITS,
+          productionStages: mappedStages,
           materials: Array.isArray(d.materials)
             ? d.materials.map((m: any) => ({
                 id: m.id,
@@ -261,7 +451,9 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
                 cost: Number(m.average_cost ?? 0),
                 color: m.color || "",
                 supplierId: m.supplier_id || "",
+                warehouseId: m.warehouse_id || "",
                 location: m.storage_location || "RACK-A1",
+                image: m.primary_image_url || "",
               }))
             : [],
           suppliers: Array.isArray(d.suppliers)
@@ -277,11 +469,15 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
           purchases: Array.isArray(d.purchases)
             ? d.purchases.map((p: any) => ({
                 id: p.id,
+                purchaseNumber: p.purchase_number,
                 supplierId: p.supplier_id,
+                warehouseId: p.warehouse_id || "",
+                lotReference: p.lot_reference || "",
                 date: p.purchase_date || getAlgiersDateIso(),
                 total: Number(p.total_amount ?? 0),
                 paid: Number(p.paid_amount ?? 0),
                 status: p.payment_status || "UNPAID",
+                receiptStatus: p.receipt_status || "RECEIVED",
                 itemsSummary: p.notes || p.purchase_number || "",
               }))
             : [],
@@ -292,42 +488,70 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
                 nameAr: mod.name_ar || "",
                 nameFr: mod.name_fr || "",
                 category: mod.category_id || "",
+                description: mod.description_ar || mod.description_fr || "",
+                colors: Array.isArray(mod.colors_available) ? mod.colors_available : [],
                 sizes: Array.isArray(mod.sizes_available) ? mod.sizes_available : ["S", "M", "L"],
                 laborCost: Number(mod.default_labor_cost ?? 0),
                 overheadCost: Number(mod.default_overhead_cost ?? 0),
                 retailPrice: Number(mod.suggested_selling_price ?? 0),
+                status: mod.status || "ACTIVE",
                 image: mod.cover_image_url || "",
-                bom: [],
+                coverImageUrl: mod.cover_image_url || "",
+                frontImageUrl: mod.front_image_url || "",
+                backImageUrl: mod.back_image_url || "",
+                sideImageUrl: mod.side_image_url || "",
+                detailImageUrl: mod.detail_image_url || "",
+                bom: bomByModel.get(mod.id) || [],
               }))
             : [],
           productionOrders: Array.isArray(d.productionOrders)
-            ? d.productionOrders.map((po: any) => ({
-                id: po.id,
-                code: po.order_number || po.id,
-                modelId: po.model_id,
-                size: po.size_label || "M",
-                color: po.color_label || "",
-                qty: Number(po.target_qty ?? 0),
-                stage: po.status === "COMPLETED" ? "Completed" : po.current_stage_code || "Cutting",
-                progress: po.status === "COMPLETED" ? 100 : 50,
-                artisan: po.assigned_artisan || "",
-                dueDate: po.due_date || getAlgiersDateIso(),
-                laborCost: Number(po.labor_cost_total ?? 0),
-                overheadCost: Number(po.overhead_cost_total ?? 0),
-                totalCost: Number(po.total_order_cost ?? 0),
-                packagingCost: Number(po.packaging_cost_total ?? 0),
-              }))
+            ? d.productionOrders.map((po: any) => {
+                const rawStage = po.status === "COMPLETED" ? "COMPLETED" : po.current_stage_code || activeStageCodes[0] || "CUTTING";
+                const idx = activeStageCodes.indexOf(rawStage);
+                const progress =
+                  po.status === "COMPLETED"
+                    ? 100
+                    : idx >= 0 && activeStageCodes.length > 0
+                      ? Math.round(((idx + 1) / activeStageCodes.length) * 90)
+                      : 25;
+                return {
+                  id: po.id,
+                  code: po.order_number || po.id,
+                  modelId: po.model_id,
+                  size: po.size_label || "M",
+                  color: po.color_label || "",
+                  qty: Number(po.target_qty ?? 0),
+                  acceptedQty: Number(po.accepted_qty ?? 0),
+                  rejectedQty: Number(po.rejected_qty ?? 0),
+                  status: po.status || "IN_PROGRESS",
+                  stageCode: rawStage,
+                  stage: po.status === "COMPLETED" ? "Completed" : rawStage,
+                  progress,
+                  artisan: po.assigned_artisan || "",
+                  dueDate: po.due_date || getAlgiersDateIso(),
+                  qcNotes: po.qc_notes || "",
+                  scrapReason: po.scrap_reason || "",
+                  laborCost: Number(po.labor_cost_total ?? 0),
+                  overheadCost: Number(po.overhead_cost_total ?? 0),
+                  totalCost: Number(po.total_order_cost ?? 0),
+                  packagingCost: Number(po.packaging_cost_total ?? 0),
+                };
+              })
             : [],
           finishedProducts: Array.isArray(d.finishedProducts)
             ? d.finishedProducts.map((fp: any) => ({
                 id: fp.id,
                 code: fp.sku || fp.id,
+                barcode: fp.barcode || fp.sku || "",
                 modelId: fp.model_id,
                 nameAr: fp.name_ar || "",
                 nameFr: fp.name_fr || "",
                 size: fp.size_label || "M",
                 color: fp.color_label || "",
+                colorHex: fp.variant_color_hex || "",
                 stock: Number(fp.on_hand_qty ?? 0),
+                availableQty: Number(fp.available_qty ?? fp.on_hand_qty ?? 0),
+                reorderLevel: Number(fp.reorder_level ?? 2),
                 cost: Number(fp.unit_cost ?? 0),
                 price: Number(fp.selling_price ?? 0),
                 image: fp.primary_image_url || "",
@@ -427,10 +651,11 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
         });
         const json = await res.json().catch(() => ({}));
         if (!res.ok) {
+          const code = typeof json?.error?.code === "string" ? json.error.code : "";
           setToastError(
             lang === "ar"
-              ? "تعذر حفظ العملية في قاعدة البيانات. تحقق من الصلاحيات أو البيانات المدخلة."
-              : "Impossible d'enregistrer l'opération. Vérifiez vos permissions ou les champs saisis."
+              ? `تعذر حفظ العملية في قاعدة البيانات${code ? ` (${code})` : ""}. تحقق من الصلاحيات أو البيانات المدخلة.`
+              : `Impossible d'enregistrer l'opération${code ? ` (${code})` : ""}. Vérifiez vos permissions ou les champs saisis.`
           );
           setSyncStatus("synced");
           return { ok: false, data: json };
@@ -450,38 +675,45 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
     [lang, refreshFromServer]
   );
 
-  const addMaterial = async (mat: Omit<MaterialItem, "id">) => {
-    return dispatchMutation("CREATE_MATERIAL", {
+  const addMaterial = async (mat: Omit<MaterialItem, "id"> & { lotReference?: string }) =>
+    dispatchMutation("CREATE_MATERIAL", {
       sku: mat.code,
       nameAr: mat.nameAr,
       nameFr: mat.nameFr || mat.nameAr,
       categoryId: mat.category || "MATERIAL",
       supplierId: mat.supplierId || null,
+      warehouseId: mat.warehouseId || null,
+      lotReference: mat.lotReference || undefined,
       color: mat.color || undefined,
       unit: mat.unit || "m",
       openingQty: Number(mat.stock) || 0,
       minStockThreshold: Number(mat.minStock) || 0,
       unitCost: Number(mat.cost) || 0,
       storageLocation: mat.location || "RACK-A1",
+      primaryImageUrl: mat.image || undefined,
     });
-  };
 
-  const updateMaterial = async (mat: MaterialItem) => {
-    return dispatchMutation("UPDATE_MATERIAL", {
+  const updateMaterial = async (mat: MaterialItem) =>
+    dispatchMutation("UPDATE_MATERIAL", {
       id: mat.id,
       sku: mat.code,
       nameAr: mat.nameAr,
       nameFr: mat.nameFr || mat.nameAr,
-      categoryId: mat.category || undefined,
+      categoryId: mat.category || "MATERIAL",
       supplierId: mat.supplierId || null,
+      warehouseId: mat.warehouseId || null,
       color: mat.color || undefined,
       unit: mat.unit,
       minStockThreshold: Number(mat.minStock) || 0,
       storageLocation: mat.location || "RACK-A1",
     });
-  };
 
-  const adjustStock = async (materialId: string, delta: number, reason: string) => {
+  const adjustStock = async (
+    materialId: string,
+    delta: number,
+    reason: string,
+    extra?: { warehouseId?: string; lotReference?: string }
+  ) => {
     const qty = Math.abs(Number(delta) || 0);
     if (qty <= 0) return { ok: false };
     return dispatchMutation("ADJUST_MATERIAL_STOCK", {
@@ -489,21 +721,24 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
       direction: delta >= 0 ? "IN" : "OUT",
       quantity: qty,
       reason: reason || "Manual atelier adjustment",
+      warehouseId: extra?.warehouseId || null,
+      lotReference: extra?.lotReference || undefined,
       idempotencyKey: makeIdempotencyKey("adj"),
     });
   };
 
-  const addSupplier = async (sup: { name: string; city: string; phone: string; specialty: string }) => {
-    return dispatchMutation("CREATE_SUPPLIER", {
+  const addSupplier = async (sup: { name: string; city: string; phone: string; specialty: string }) =>
+    dispatchMutation("CREATE_SUPPLIER", {
       name: sup.name,
       phone: sup.phone,
       city: sup.city || "Alger",
       notes: sup.specialty || undefined,
     });
-  };
 
   const addPurchase = async (p: {
     supplierId: string;
+    warehouseId?: string;
+    lotReference?: string;
     itemsSummary: string;
     total: number;
     paid: number;
@@ -523,6 +758,8 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
     const unitPrice = Number((Number(p.total) / qty).toFixed(2));
     return dispatchMutation("CREATE_AND_RECEIVE_PURCHASE", {
       supplierId: p.supplierId,
+      warehouseId: p.warehouseId || null,
+      lotReference: p.lotReference || undefined,
       purchaseDate: getAlgiersDateIso(),
       paymentMethod: "CASH",
       paidAmount: Number(p.paid) || 0,
@@ -539,6 +776,7 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
           materialId: b.materialId,
           quantityPerUnit: Number(b.qtyPerUnit) || 1,
           wastagePercent: Number(b.wastePct) || 0,
+          stageNote: b.note || undefined,
         }))
       : [];
 
@@ -556,15 +794,25 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
       nameAr: mod.nameAr,
       nameFr: mod.nameFr || mod.nameAr,
       categoryId: mod.category || "MODEL",
+      description: mod.description || undefined,
       availableColors: Array.isArray(mod.colors) && mod.colors.length > 0 ? mod.colors : ["Noir"],
       availableSizes: Array.isArray(mod.sizes) && mod.sizes.length > 0 ? mod.sizes : ["S", "M", "L"],
       expectedProductionHours: Number(mod.expectedProductionHours) || 6,
       estimatedLaborCost: Number(mod.laborCost) || 0,
+      estimatedOverheadCost: Number(mod.overheadCost) || 0,
       defaultSellingPrice: Number(mod.retailPrice) || 0,
-      primaryImageUrl: mod.image || undefined,
+      primaryImageUrl: mod.coverImageUrl || mod.image || null,
+      frontImageUrl: mod.frontImageUrl || null,
+      backImageUrl: mod.backImageUrl || null,
+      sideImageUrl: mod.sideImageUrl || null,
+      detailImageUrl: mod.detailImageUrl || null,
       bomItems,
+      variants: Array.isArray(mod.variants) ? mod.variants : undefined,
     });
   };
+
+  const updateModel = async (patch: Record<string, any>) => dispatchMutation("UPDATE_MODEL", patch);
+  const archiveModel = async (id: string) => dispatchMutation("DELETE_MODEL", { id });
 
   const createProductionOrder = async (orderInput: {
     modelId: string;
@@ -572,10 +820,11 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
     color: string;
     qty: number;
     artisan: string;
-    dueDate: string;
-    packagingCost: number;
-  }) => {
-    return dispatchMutation("CREATE_PRODUCTION_ORDER", {
+    dueDate?: string;
+    packagingCost?: number;
+    stageCode?: string;
+  }) =>
+    dispatchMutation("CREATE_PRODUCTION_ORDER", {
       modelId: orderInput.modelId,
       color: orderInput.color || "Noir",
       size: orderInput.size || "M",
@@ -583,22 +832,48 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
       plannedStartDate: getAlgiersDateIso(),
       expectedCompletionDate: orderInput.dueDate || getAlgiersDateIso(),
       assignedNotes: orderInput.artisan || undefined,
+      stageCode: orderInput.stageCode || state.productionStages.find((s) => s.isActive)?.code || "CUTTING",
       idempotencyKey: makeIdempotencyKey("po"),
     });
-  };
+
+  const assignProductionOrder = async (orderId: string, assignedNotes: string) =>
+    dispatchMutation("ASSIGN_PRODUCTION_ORDER", { orderId, assignedNotes });
+
+  const updateProductionOrderStage = async (
+    orderId: string,
+    stageCode: string,
+    extra?: { status?: string; qcNotes?: string; scrapReason?: string }
+  ) =>
+    dispatchMutation("UPDATE_PRODUCTION_ORDER_STAGE", {
+      orderId,
+      stageCode,
+      ...extra,
+    });
+
+  const completeProductionOrder = async (params: {
+    productionOrderId: string;
+    producedQty: number;
+    acceptedQty: number;
+    rejectedQty: number;
+    directLaborCost: number;
+    qcNotes?: string;
+    scrapReason?: string;
+  }) =>
+    dispatchMutation("COMPLETE_PRODUCTION_ORDER", {
+      ...params,
+      wastePercent: 0,
+      idempotencyKey: makeIdempotencyKey("poc"),
+    });
 
   const advanceProductionStage = async (orderId: string) => {
     const order = state.productionOrders.find((p) => p.id === orderId);
     if (!order) return { ok: false };
-    // Send direct labor cost only (never totalCost, which already includes overheadCost)
-    return dispatchMutation("COMPLETE_PRODUCTION_ORDER", {
+    return completeProductionOrder({
       productionOrderId: orderId,
       producedQty: order.qty,
       acceptedQty: order.qty,
       rejectedQty: 0,
-      wastePercent: 0,
       directLaborCost: order.laborCost ?? 0,
-      idempotencyKey: makeIdempotencyKey("poc"),
     });
   };
 
@@ -608,8 +883,8 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
     discount: number;
     paidAmount: number;
     method: string;
-  }) => {
-    return dispatchMutation("CREATE_POS_SALE", {
+  }) =>
+    dispatchMutation("CREATE_POS_SALE", {
       customerId: saleInput.customerId || "WALKIN",
       paymentMethod: saleInput.method || "CASH",
       orderDiscountAmount: Number(saleInput.discount) || 0,
@@ -622,17 +897,15 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
         lineDiscount: 0,
       })),
     });
-  };
 
-  const recordInvoicePayment = async (invoiceId: string, amount: number, method: string) => {
-    return dispatchMutation("RECORD_PAYMENT", {
+  const recordInvoicePayment = async (invoiceId: string, amount: number, method: string) =>
+    dispatchMutation("RECORD_PAYMENT", {
       invoiceId,
       amount: Number(amount) || 0,
       paymentMethod: method || "CASH",
       paymentDate: getAlgiersDateIso(),
       idempotencyKey: makeIdempotencyKey("pay"),
     });
-  };
 
   const addCustomer = async (cust: {
     name: string;
@@ -640,15 +913,14 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
     phone: string;
     tier: string;
     measurements: string;
-  }) => {
-    return dispatchMutation("CREATE_CUSTOMER", {
+  }) =>
+    dispatchMutation("CREATE_CUSTOMER", {
       fullName: cust.name,
       phone: cust.phone,
       wilaya: cust.city || "Alger",
       measurements: cust.measurements ? { notes: cust.measurements } : {},
       notes: cust.tier || undefined,
     });
-  };
 
   const addExpense = async (exp: {
     category: string;
@@ -656,8 +928,8 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
     labelFr: string;
     amount: number;
     method: string;
-  }) => {
-    return dispatchMutation("RECORD_EXPENSE", {
+  }) =>
+    dispatchMutation("RECORD_EXPENSE", {
       categoryId: exp.category || "EXPENSE",
       titleAr: exp.labelAr,
       titleFr: exp.labelFr || exp.labelAr,
@@ -666,16 +938,22 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
       expenseDate: getAlgiersDateIso(),
       idempotencyKey: makeIdempotencyKey("exp"),
     });
-  };
 
-  const updateWorkshopSettings = async (patch: { name?: string; address?: string; taxId?: string }) => {
-    return dispatchMutation("UPDATE_WORKSHOP_SETTINGS", {
-      workshopNameAr: patch.name,
-      workshopNameFr: patch.name,
-      addressAr: patch.address,
-      addressFr: patch.address,
-    });
-  };
+  const updateWorkshopSettings = async (patch: Record<string, any>) =>
+    dispatchMutation("UPDATE_WORKSHOP_SETTINGS", patch);
+
+  const upsertColor = async (payload: Record<string, any>) => dispatchMutation("UPSERT_COLOR", payload);
+  const deleteColor = async (id: string) => dispatchMutation("DELETE_COLOR", { id });
+  const upsertSize = async (payload: Record<string, any>) => dispatchMutation("UPSERT_SIZE", payload);
+  const deleteSize = async (id: string) => dispatchMutation("DELETE_SIZE", { id });
+  const upsertUnit = async (payload: Record<string, any>) => dispatchMutation("UPSERT_UNIT", payload);
+  const deleteUnit = async (id: string) => dispatchMutation("DELETE_UNIT", { id });
+  const upsertCategory = async (payload: Record<string, any>) => dispatchMutation("UPSERT_CATEGORY", payload);
+  const deleteCategory = async (id: string) => dispatchMutation("DELETE_CATEGORY", { id });
+  const upsertProductionStage = async (payload: Record<string, any>) => dispatchMutation("UPSERT_PRODUCTION_STAGE", payload);
+  const deleteProductionStage = async (id: string) => dispatchMutation("DELETE_PRODUCTION_STAGE", { id });
+  const upsertWarehouse = async (payload: Record<string, any>) => dispatchMutation("UPSERT_WAREHOUSE", payload);
+  const deleteWarehouse = async (id: string) => dispatchMutation("DELETE_WAREHOUSE", { id });
 
   const kpis = useMemo(() => {
     const totalSales = state.invoices.reduce((a, b) => a + b.total, 0);
@@ -686,7 +964,7 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
     const finishedStockRetailValue = state.finishedProducts.reduce((a, b) => a + b.stock * b.price, 0);
     const finishedUnitsCount = state.finishedProducts.reduce((a, b) => a + b.stock, 0);
     const lowStockMaterials = state.materials.filter((m) => m.stock <= m.minStock);
-    const activeProductionCount = state.productionOrders.filter((p) => p.stage !== "Completed").length;
+    const activeProductionCount = state.productionOrders.filter((p) => p.status !== "COMPLETED").length;
     return {
       currentDateIso: getAlgiersDateIso(),
       totalSales,
@@ -722,6 +1000,9 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
         updateMaterial,
         adjustStock,
         createProductionOrder,
+        assignProductionOrder,
+        updateProductionOrderStage,
+        completeProductionOrder,
         advanceProductionStage,
         completeSale,
         recordInvoicePayment,
@@ -733,8 +1014,22 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
         addSupplier,
         addPurchase,
         addModel,
+        updateModel,
+        archiveModel,
         addCustomer,
         updateWorkshopSettings,
+        upsertColor,
+        deleteColor,
+        upsertSize,
+        deleteSize,
+        upsertUnit,
+        deleteUnit,
+        upsertCategory,
+        deleteCategory,
+        upsertProductionStage,
+        deleteProductionStage,
+        upsertWarehouse,
+        deleteWarehouse,
       }}
     >
       {children}

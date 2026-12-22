@@ -36,8 +36,10 @@ export const MaterialCreateSchema = z.object({
   nameFr: z.string().min(2).max(160),
   categoryId: z.string().min(1),
   supplierId: z.string().optional().nullable(),
+  warehouseId: z.string().optional().nullable(),
+  lotReference: z.string().max(80).optional(),
   color: z.string().max(64).optional(),
-  unit: z.enum(["m", "cm", "pcs", "kg", "g", "roll", "pkg", "custom"]),
+  unit: z.string().min(1).max(32),
   openingQty: z.number().nonnegative().default(0),
   minStockThreshold: z.number().nonnegative().default(5),
   unitCost: z.number().nonnegative().default(0),
@@ -53,7 +55,9 @@ export const MaterialUpdateSchema = z.object({
   nameFr: z.string().min(2).max(160),
   categoryId: z.string().min(1),
   supplierId: z.string().optional().nullable(),
-  unit: z.enum(["m", "cm", "pcs", "kg", "g", "roll", "pkg", "custom"]),
+  warehouseId: z.string().optional().nullable(),
+  color: z.string().max(64).optional(),
+  unit: z.string().min(1).max(32),
   minStockThreshold: z.number().nonnegative(),
   storageLocation: z.string().max(120).optional(),
   primaryImageUrl: z.string().optional(),
@@ -63,6 +67,8 @@ export const MaterialUpdateSchema = z.object({
 export const StockAdjustmentSchema = z.object({
   idempotencyKey: z.string().min(6).max(128),
   materialId: z.string().min(1),
+  warehouseId: z.string().optional().nullable(),
+  lotReference: z.string().max(80).optional(),
   direction: z.enum(["IN", "OUT"]),
   quantity: z.number().positive(),
   reason: z.string().min(3, "Mandatory reason required for inventory adjustment"),
@@ -81,6 +87,8 @@ export const SupplierCreateSchema = z.object({
 export const PurchaseOrderSchema = z.object({
   idempotencyKey: z.string().min(6).max(128),
   supplierId: z.string().min(1),
+  warehouseId: z.string().optional().nullable(),
+  lotReference: z.string().max(80).optional(),
   purchaseDate: z.string().optional(),
   dueDate: z.string().optional(),
   shippingCost: z.number().nonnegative().default(0),
@@ -111,6 +119,18 @@ export const SupplierPaymentSchema = z.object({
   notes: z.string().optional(),
 });
 
+export const ModelVariantInputSchema = z.object({
+  sku: z.string().min(2).max(64),
+  barcode: z.string().max(64).optional().nullable(),
+  colorLabel: z.string().min(1).max(64),
+  colorHex: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional().nullable(),
+  sizeLabel: z.string().min(1).max(32),
+  sellingPrice: z.number().positive(),
+  unitCost: z.number().nonnegative().default(0),
+  openingStock: z.number().int().nonnegative().default(0),
+  reorderLevel: z.number().nonnegative().default(2),
+});
+
 export const ModelCreateSchema = z.object({
   code: z.string().min(2).max(48),
   nameAr: z.string().min(2).max(160),
@@ -121,8 +141,13 @@ export const ModelCreateSchema = z.object({
   availableSizes: z.array(z.string()).default(["S", "M", "L"]),
   expectedProductionHours: z.number().positive().default(8),
   estimatedLaborCost: z.number().nonnegative().default(3000),
+  estimatedOverheadCost: z.number().nonnegative().default(0),
   defaultSellingPrice: z.number().positive(),
   primaryImageUrl: z.string().nullable().optional(),
+  frontImageUrl: z.string().nullable().optional(),
+  backImageUrl: z.string().nullable().optional(),
+  sideImageUrl: z.string().nullable().optional(),
+  detailImageUrl: z.string().nullable().optional(),
   bomItems: z
     .array(
       z.object({
@@ -133,14 +158,24 @@ export const ModelCreateSchema = z.object({
       })
     )
     .min(1),
+  variants: z.array(ModelVariantInputSchema).max(200).optional(),
 });
 
 export const ModelUpdateSchema = z.object({
   id: z.string().min(1),
   nameAr: z.string().min(2).max(160).optional(),
   nameFr: z.string().min(2).max(160).optional(),
+  categoryId: z.string().min(1).optional(),
   defaultSellingPrice: z.number().positive().optional(),
-  primaryImageUrl: z.string().optional(),
+  estimatedLaborCost: z.number().nonnegative().optional(),
+  estimatedOverheadCost: z.number().nonnegative().optional(),
+  availableColors: z.array(z.string()).optional(),
+  availableSizes: z.array(z.string()).optional(),
+  primaryImageUrl: z.string().nullable().optional(),
+  frontImageUrl: z.string().nullable().optional(),
+  backImageUrl: z.string().nullable().optional(),
+  sideImageUrl: z.string().nullable().optional(),
+  detailImageUrl: z.string().nullable().optional(),
   description: z.string().optional(),
 });
 
@@ -157,6 +192,7 @@ export const ProductionOrderCreateSchema = z.object({
   plannedStartDate: z.string(),
   expectedCompletionDate: z.string(),
   assignedNotes: z.string().optional(),
+  stageCode: z.string().max(48).optional(),
 });
 
 export const ProductionOrderAssignSchema = z.object({
@@ -164,16 +200,25 @@ export const ProductionOrderAssignSchema = z.object({
   assignedNotes: z.string().min(1).max(200),
 });
 
+export const ProductionOrderStageUpdateSchema = z.object({
+  orderId: z.string().min(1),
+  stageCode: z.string().min(1).max(48),
+  status: z.enum(["PLANNED", "IN_PROGRESS", "QC_PENDING", "COMPLETED", "CANCELLED"]).optional(),
+  qcNotes: z.string().max(500).optional(),
+  scrapReason: z.string().max(300).optional(),
+});
+
 export const ProductionCompletionSchema = z
   .object({
     idempotencyKey: z.string().min(6).max(128),
     productionOrderId: z.string().min(1),
     producedQty: z.number().int().positive(),
-    acceptedQty: z.number().int().positive(),
+    acceptedQty: z.number().int().nonnegative(),
     rejectedQty: z.number().int().nonnegative(),
     wastePercent: z.number().nonnegative().default(0),
     directLaborCost: z.number().nonnegative().default(0),
-    qcNotes: z.string().optional(),
+    qcNotes: z.string().max(500).optional(),
+    scrapReason: z.string().max(300).optional(),
   })
   .refine((d) => d.acceptedQty + d.rejectedQty === d.producedQty, {
     message: "Accepted quantity + Rejected quantity must equal Total Produced quantity",
@@ -183,7 +228,9 @@ export const FinishedProductCreateSchema = z.object({
   modelId: z.string().min(1),
   categoryId: z.string().min(1),
   sku: z.string().min(2).max(64),
-  barcode: z.string().optional(),
+  barcode: z.string().max(64).optional(),
+  variantColorHex: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
+  reorderLevel: z.number().nonnegative().optional(),
   nameAr: z.string().min(2).max(160),
   nameFr: z.string().min(2).max(160),
   color: z.string().min(1),
@@ -271,7 +318,81 @@ export const ExpenseCreateSchema = z.object({
 export const WorkshopSettingsUpdateSchema = z.object({
   workshopNameAr: z.string().min(2).max(160).optional(),
   workshopNameFr: z.string().min(2).max(160).optional(),
-  phone: z.string().min(6).max(40).optional(),
+  phone: z.string().max(40).optional(),
   addressAr: z.string().max(240).optional(),
   addressFr: z.string().max(240).optional(),
+  logoUrl: z.string().max(1000).nullable().optional(),
+  taxIdNif: z.string().max(64).optional(),
+  taxIdNis: z.string().max(64).optional(),
+  rcNumber: z.string().max(64).optional(),
+  taxIdAi: z.string().max(64).optional(),
+  invoicePrefix: z.string().min(1).max(16).regex(/^[A-Za-z0-9-]+$/).optional(),
+  nextInvoiceNumber: z.number().int().min(1).max(9999999).optional(),
+  defaultPaymentTerms: z.enum(["IMMEDIATE", "NET_7", "NET_15", "NET_30", "COD"]).optional(),
+  currencyDisplay: z.string().min(1).max(12).optional(),
+  invoiceFooterAr: z.string().max(400).optional(),
+  invoiceFooterFr: z.string().max(400).optional(),
+  defaultPrintFormat: z.enum(["a4", "thermal"]).optional(),
+  thermalWidthMm: z.number().int().min(50).max(110).optional(),
+  barcodeWidthMm: z.number().int().min(30).max(120).optional(),
+  barcodeHeightMm: z.number().int().min(20).max(100).optional(),
+  lowStockDefaultThreshold: z.number().nonnegative().max(10000).optional(),
 });
+
+export const ColorUpsertSchema = z.object({
+  id: z.string().optional(),
+  code: z.string().min(1).max(16).regex(/^[A-Za-z0-9_-]+$/),
+  nameAr: z.string().min(1).max(80),
+  nameFr: z.string().min(1).max(80),
+  hexCode: z.string().regex(/^#[0-9A-Fa-f]{6}$/),
+  isActive: z.boolean().default(true),
+  sortOrder: z.number().int().min(0).max(9999).default(0),
+});
+
+export const SizeUpsertSchema = z.object({
+  id: z.string().optional(),
+  scaleName: z.string().min(1).max(40).regex(/^[A-Za-z0-9_-]+$/),
+  code: z.string().min(1).max(16),
+  labelAr: z.string().min(1).max(64),
+  labelFr: z.string().min(1).max(64),
+  sortOrder: z.number().int().min(0).max(9999).default(0),
+  isActive: z.boolean().default(true),
+});
+
+export const UnitUpsertSchema = z.object({
+  id: z.string().optional(),
+  code: z.string().min(1).max(20).regex(/^[A-Za-z0-9_-]+$/),
+  nameAr: z.string().min(1).max(64),
+  nameFr: z.string().min(1).max(64),
+  precision: z.number().int().min(0).max(4).default(2),
+  isActive: z.boolean().default(true),
+});
+
+export const CategoryUpsertSchema = z.object({
+  id: z.string().optional(),
+  code: z.string().min(1).max(32).regex(/^[A-Za-z0-9_-]+$/),
+  domain: z.enum(["MATERIAL", "MODEL", "EXPENSE"]),
+  nameAr: z.string().min(1).max(100),
+  nameFr: z.string().min(1).max(100),
+});
+
+export const ProductionStageUpsertSchema = z.object({
+  id: z.string().optional(),
+  code: z.string().min(1).max(32).regex(/^[A-Za-z0-9_-]+$/),
+  nameAr: z.string().min(1).max(80),
+  nameFr: z.string().min(1).max(80),
+  sortOrder: z.number().int().min(0).max(9999).default(0),
+  colorHex: z.string().regex(/^#[0-9A-Fa-f]{6}$/).default("#A67C37"),
+  isQcGate: z.boolean().default(false),
+  isActive: z.boolean().default(true),
+});
+
+export const WarehouseUpsertSchema = z.object({
+  id: z.string().optional(),
+  code: z.string().min(1).max(32).regex(/^[A-Za-z0-9_-]+$/),
+  nameAr: z.string().min(1).max(100),
+  nameFr: z.string().min(1).max(100),
+  locationAddress: z.string().max(240).optional(),
+  isDefault: z.boolean().default(false),
+});
+

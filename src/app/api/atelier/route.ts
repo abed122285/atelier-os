@@ -27,6 +27,7 @@ import {
   EntityIdSchema,
   ProductionOrderCreateSchema,
   ProductionOrderAssignSchema,
+  ProductionOrderStageUpdateSchema,
   ProductionCompletionSchema,
   FinishedProductCreateSchema,
   SaleCheckoutSchema,
@@ -37,6 +38,12 @@ import {
   CustomerUpdateSchema,
   ExpenseCreateSchema,
   WorkshopSettingsUpdateSchema,
+  ColorUpsertSchema,
+  SizeUpsertSchema,
+  UnitUpsertSchema,
+  CategoryUpsertSchema,
+  ProductionStageUpsertSchema,
+  WarehouseUpsertSchema,
 } from "@/lib/validators";
 
 /**
@@ -74,7 +81,20 @@ const ACTION_REQUIRED_PERMISSION: Record<string, PermissionCode> = {
   UPDATE_CUSTOMER: "customers.edit",
   CREATE_EXPENSE: "finance.create_expense",
   RECORD_EXPENSE: "finance.create_expense",
+  UPDATE_PRODUCTION_ORDER_STAGE: "production.update",
   UPDATE_WORKSHOP_SETTINGS: "settings.manage",
+  UPSERT_COLOR: "settings.manage",
+  DELETE_COLOR: "settings.manage",
+  UPSERT_SIZE: "settings.manage",
+  DELETE_SIZE: "settings.manage",
+  UPSERT_UNIT: "settings.manage",
+  DELETE_UNIT: "settings.manage",
+  UPSERT_CATEGORY: "settings.manage",
+  DELETE_CATEGORY: "settings.manage",
+  UPSERT_PRODUCTION_STAGE: "settings.manage",
+  DELETE_PRODUCTION_STAGE: "settings.manage",
+  UPSERT_WAREHOUSE: "settings.manage",
+  DELETE_WAREHOUSE: "settings.manage",
 };
 
 type AdminClient = ReturnType<typeof createSupabaseServiceRoleClient>;
@@ -91,6 +111,37 @@ function computePayloadHash(action: string, payload: unknown): string {
     .createHash("sha256")
     .update(`${action}:${JSON.stringify(payload ?? null)}`)
     .digest("hex");
+}
+
+function isMissingRelationError(err: unknown): boolean {
+  const code = (err as { code?: string } | null)?.code;
+  return code === "42P01" || code === "PGRST205" || code === "PGRST204";
+}
+
+async function resolveVerifiedWarehouseId(admin: AdminClient, orgId: string, candidate?: string | null): Promise<string | null> {
+  if (candidate && UUID_RE.test(candidate)) {
+    const { data } = await admin
+      .from("warehouses")
+      .select("id")
+      .eq("organization_id", orgId)
+      .eq("id", candidate)
+      .maybeSingle();
+    if (data?.id) return data.id;
+  }
+  return resolveDefaultWarehouseId(admin, orgId);
+}
+
+async function safeOptionalSelect<T = any>(promise: PromiseLike<{ data: T[] | null; error: unknown }>): Promise<T[]> {
+  try {
+    const { data, error } = await promise;
+    if (error) {
+      if (isMissingRelationError(error)) return [];
+      return [];
+    }
+    return data || [];
+  } catch {
+    return [];
+  }
 }
 
 async function resolveDefaultWarehouseId(admin: AdminClient, orgId: string): Promise<string | null> {
@@ -247,14 +298,31 @@ export async function GET(request: NextRequest) {
       ? (await admin.from("cash_movements").select("*").eq("organization_id", orgId).order("created_at", { ascending: false })).data || []
       : [];
 
+    const [warehouses, colors, sizes, units, productionStages, billOfMaterials] = await Promise.all([
+      safeOptionalSelect(admin.from("warehouses").select("*").eq("organization_id", orgId).order("is_default", { ascending: false })),
+      safeOptionalSelect(admin.from("atelier_colors").select("*").eq("organization_id", orgId).order("sort_order", { ascending: true })),
+      safeOptionalSelect(admin.from("atelier_sizes").select("*").eq("organization_id", orgId).order("sort_order", { ascending: true })),
+      safeOptionalSelect(admin.from("atelier_units").select("*").eq("organization_id", orgId).order("code", { ascending: true })),
+      safeOptionalSelect(admin.from("production_stages").select("*").eq("organization_id", orgId).order("sort_order", { ascending: true })),
+      canViewModels || canViewProduction
+        ? safeOptionalSelect(admin.from("bill_of_materials").select("*, bill_of_material_items(*)").eq("organization_id", orgId).eq("is_active", true))
+        : Promise.resolve([]),
+    ]);
+
     return NextResponse.json({
       ok: true,
       system: "ATELIER OS — Maison AFAF EL ASSLI",
-      version: "2.0.0",
+      version: "3.0.0",
       currentAlgiersDate: getAlgiersCurrentDateIso(),
       data: {
         settings,
         categories,
+        warehouses,
+        colors,
+        sizes,
+        units,
+        productionStages,
+        billOfMaterials,
         suppliers,
         materials,
         materialMovements,
@@ -357,7 +425,7 @@ export async function POST(request: NextRequest) {
         const opening = roundQty(parsed.openingQty);
         const unitCost = roundMoney(parsed.unitCost);
         const [warehouseId, categoryId] = await Promise.all([
-          resolveDefaultWarehouseId(admin, orgId),
+          resolveVerifiedWarehouseId(admin, orgId, parsed.warehouseId),
           resolveCategoryId(admin, orgId, parsed.categoryId, "MATERIAL"),
         ]);
 
@@ -411,6 +479,8 @@ export async function POST(request: NextRequest) {
             reference_id: mat.sku,
             reason: "Opening balance at material creation",
             performed_by: user.id,
+            ...(parsed.lotReference ? { lot_reference: parsed.lotReference } : {}),
+            ...(warehouseId ? { warehouse_id: warehouseId } : {}),
           });
         }
 
@@ -449,6 +519,8 @@ export async function POST(request: NextRequest) {
             ...(parsed.minStockThreshold !== undefined
               ? { min_stock_threshold: roundQty(parsed.minStockThreshold) }
               : {}),
+            ...(parsed.color !== undefined ? { color: parsed.color } : {}),
+            ...(parsed.warehouseId && UUID_RE.test(parsed.warehouseId) ? { warehouse_id: parsed.warehouseId } : {}),
             ...(parsed.storageLocation !== undefined ? { storage_location: parsed.storageLocation } : {}),
             ...(parsed.primaryImageUrl !== undefined ? { primary_image_url: parsed.primaryImageUrl } : {}),
             ...(parsed.description !== undefined ? { description: parsed.description } : {}),
@@ -553,6 +625,8 @@ export async function POST(request: NextRequest) {
           reference_id: makeDocCode("ADJ"),
           reason: parsed.reason,
           performed_by: user.id,
+          ...(parsed.lotReference ? { lot_reference: parsed.lotReference } : {}),
+          ...(parsed.warehouseId && UUID_RE.test(parsed.warehouseId) ? { warehouse_id: parsed.warehouseId } : {}),
         });
 
         if (movErr) {
@@ -733,6 +807,8 @@ export async function POST(request: NextRequest) {
             receipt_status: receiptStatus,
             received_at: receiptStatus !== "PENDING" ? new Date().toISOString() : null,
             notes: parsed.notes ?? null,
+            ...(parsed.warehouseId && UUID_RE.test(parsed.warehouseId) ? { warehouse_id: parsed.warehouseId } : {}),
+            ...(parsed.lotReference ? { lot_reference: parsed.lotReference } : {}),
           })
           .select("*")
           .single();
@@ -946,8 +1022,13 @@ export async function POST(request: NextRequest) {
             sizes_available: parsed.availableSizes,
             estimated_production_hours: parsed.expectedProductionHours,
             default_labor_cost: roundMoney(parsed.estimatedLaborCost),
+            default_overhead_cost: roundMoney(parsed.estimatedOverheadCost || 0),
             suggested_selling_price: roundMoney(parsed.defaultSellingPrice),
             cover_image_url: parsed.primaryImageUrl ?? null,
+            front_image_url: parsed.frontImageUrl ?? null,
+            back_image_url: parsed.backImageUrl ?? null,
+            side_image_url: parsed.sideImageUrl ?? null,
+            detail_image_url: parsed.detailImageUrl ?? null,
             status: "ACTIVE",
           })
           .select("*")
@@ -999,15 +1080,89 @@ export async function POST(request: NextRequest) {
           }
         }
 
+        const createdVariants: any[] = [];
+        if (parsed.variants && parsed.variants.length > 0) {
+          const seenSkus = new Set<string>();
+          const variantRows = parsed.variants.map((v) => {
+            const sku = v.sku.trim().toUpperCase();
+            if (seenSkus.has(sku)) {
+              throw new Error("DUPLICATE_VARIANT_SKU");
+            }
+            seenSkus.add(sku);
+            return {
+              organization_id: orgId,
+              model_id: model.id,
+              sku,
+              name_ar: parsed.nameAr,
+              name_fr: parsed.nameFr,
+              color_label: v.colorLabel,
+              size_label: v.sizeLabel,
+              on_hand_qty: v.openingStock,
+              reserved_qty: 0,
+              available_qty: v.openingStock,
+              unit_cost: roundMoney(v.unitCost),
+              selling_price: roundMoney(v.sellingPrice),
+              primary_image_url: parsed.primaryImageUrl ?? null,
+              ...(v.barcode ? { barcode: v.barcode } : {}),
+              ...(v.colorHex ? { variant_color_hex: v.colorHex } : {}),
+              ...(v.reorderLevel !== undefined ? { reorder_level: roundQty(v.reorderLevel) } : {}),
+            };
+          });
+
+          const { data: fpRows, error: fpErr } = await admin
+            .from("finished_products")
+            .insert(variantRows)
+            .select("*");
+
+          if (fpErr || !fpRows) {
+            await admin.from("bill_of_materials").delete().eq("model_id", model.id).eq("organization_id", orgId);
+            await admin.from("models").delete().eq("id", model.id).eq("organization_id", orgId);
+            return NextResponse.json(
+              { ok: false, error: { code: "VARIANT_CREATE_FAILED", message: "Failed to create SKU variants (check duplicate SKUs)" } },
+              { status: 409 }
+            );
+          }
+
+          createdVariants.push(...fpRows);
+
+          const openingMoves = fpRows
+            .filter((fp) => Number(fp.on_hand_qty ?? 0) > 0)
+            .map((fp) => ({
+              organization_id: orgId,
+              finished_product_id: fp.id,
+              idempotency_key: `open-fp-${fp.id}`,
+              movement_type: "OPENING_BALANCE",
+              direction: "IN",
+              quantity: Number(fp.on_hand_qty),
+              unit_cost: Number(fp.unit_cost ?? 0),
+              reference_type: "MODEL_VARIANT_SEED",
+              reference_id: fp.sku,
+              reason: "Opening stock balance from variant matrix",
+            }));
+
+          if (openingMoves.length > 0) {
+            const { error: fmErr } = await admin.from("finished_stock_movements").insert(openingMoves);
+            if (fmErr) {
+              await admin.from("finished_products").delete().in("id", fpRows.map((x) => x.id)).eq("organization_id", orgId);
+              await admin.from("bill_of_materials").delete().eq("model_id", model.id).eq("organization_id", orgId);
+              await admin.from("models").delete().eq("id", model.id).eq("organization_id", orgId);
+              return NextResponse.json(
+                { ok: false, error: { code: "DB_ERROR", message: "Failed to record opening stock movements" } },
+                { status: 500 }
+              );
+            }
+          }
+        }
+
         await writeAuditLog(admin, user, {
           actionCode: "CREATE_MODEL",
           entityType: "model",
           entityId: model.id,
-          summaryAr: `إنشاء موديل جديد (${model.code})`,
-          summaryFr: `Création du modèle (${model.code})`,
+          summaryAr: `إنشاء موديل جديد (${model.code}) مع ${createdVariants.length} متغيرات SKU`,
+          summaryFr: `Création du modèle (${model.code}) avec ${createdVariants.length} variantes SKU`,
         });
 
-        return NextResponse.json({ status: "COMMITTED", result: model }, { status: 201 });
+        return NextResponse.json({ status: "COMMITTED", result: model, variants: createdVariants }, { status: 201 });
       }
 
       case "CREATE_PRODUCTION_ORDER": {
@@ -1051,7 +1206,7 @@ export async function POST(request: NextRequest) {
             target_qty: parsed.requestedQty,
             due_date: parsed.expectedCompletionDate,
             assigned_artisan: parsed.assignedNotes ?? null,
-            current_stage_code: "CUTTING",
+            current_stage_code: parsed.stageCode || "CUTTING",
             status: "IN_PROGRESS",
             material_cost_total: 0,
             labor_cost_total: laborTotal,
@@ -1141,6 +1296,8 @@ export async function POST(request: NextRequest) {
             unit_production_cost: unitCost,
             completed_at: new Date().toISOString(),
             updated_at: new Date().toISOString(),
+            ...(parsed.qcNotes ? { qc_notes: parsed.qcNotes } : {}),
+            ...(parsed.scrapReason ? { scrap_reason: parsed.scrapReason } : {}),
           })
           .eq("id", order.id)
           .eq("organization_id", orgId)
@@ -1951,12 +2108,34 @@ export async function POST(request: NextRequest) {
               ...(parsed.phone !== undefined ? { phone: parsed.phone } : {}),
               ...(parsed.addressAr !== undefined ? { address_ar: parsed.addressAr } : {}),
               ...(parsed.addressFr !== undefined ? { address_fr: parsed.addressFr } : {}),
+              ...(parsed.logoUrl !== undefined ? { logo_url: parsed.logoUrl } : {}),
+              ...(parsed.taxIdNif !== undefined ? { tax_id_nif: parsed.taxIdNif } : {}),
+              ...(parsed.taxIdNis !== undefined ? { tax_id_nis: parsed.taxIdNis } : {}),
+              ...(parsed.rcNumber !== undefined ? { rc_number: parsed.rcNumber } : {}),
+              ...(parsed.taxIdAi !== undefined ? { tax_id_ai: parsed.taxIdAi } : {}),
+              ...(parsed.invoicePrefix !== undefined ? { invoice_prefix: parsed.invoicePrefix.toUpperCase() } : {}),
+              ...(parsed.nextInvoiceNumber !== undefined ? { next_invoice_number: parsed.nextInvoiceNumber } : {}),
+              ...(parsed.defaultPaymentTerms !== undefined ? { default_payment_terms: parsed.defaultPaymentTerms } : {}),
+              ...(parsed.currencyDisplay !== undefined ? { currency_display: parsed.currencyDisplay } : {}),
+              ...(parsed.invoiceFooterAr !== undefined ? { invoice_footer_ar: parsed.invoiceFooterAr } : {}),
+              ...(parsed.invoiceFooterFr !== undefined ? { invoice_footer_fr: parsed.invoiceFooterFr } : {}),
+              ...(parsed.defaultPrintFormat !== undefined ? { default_print_format: parsed.defaultPrintFormat } : {}),
+              ...(parsed.thermalWidthMm !== undefined ? { thermal_width_mm: parsed.thermalWidthMm } : {}),
+              ...(parsed.barcodeWidthMm !== undefined ? { barcode_width_mm: parsed.barcodeWidthMm } : {}),
+              ...(parsed.barcodeHeightMm !== undefined ? { barcode_height_mm: parsed.barcodeHeightMm } : {}),
+              ...(parsed.lowStockDefaultThreshold !== undefined ? { low_stock_default_threshold: roundQty(parsed.lowStockDefaultThreshold) } : {}),
               updated_at: new Date().toISOString(),
             })
             .eq("id", existing.id)
             .eq("organization_id", orgId)
             .select("*")
             .single();
+          if (!updated) {
+            return NextResponse.json(
+              { ok: false, error: { code: "DB_ERROR", message: "Failed to update workshop settings" } },
+              { status: 500 }
+            );
+          }
           result = updated;
         } else {
           const { data: inserted } = await admin
@@ -2157,10 +2336,25 @@ export async function POST(request: NextRequest) {
           .update({
             ...(parsed.nameAr !== undefined ? { name_ar: parsed.nameAr } : {}),
             ...(parsed.nameFr !== undefined ? { name_fr: parsed.nameFr } : {}),
+            ...(parsed.categoryId !== undefined
+              ? { category_id: await resolveCategoryId(admin, orgId, parsed.categoryId, "MODEL") }
+              : {}),
             ...(parsed.defaultSellingPrice !== undefined
               ? { suggested_selling_price: roundMoney(parsed.defaultSellingPrice) }
               : {}),
+            ...(parsed.estimatedLaborCost !== undefined
+              ? { default_labor_cost: roundMoney(parsed.estimatedLaborCost) }
+              : {}),
+            ...(parsed.estimatedOverheadCost !== undefined
+              ? { default_overhead_cost: roundMoney(parsed.estimatedOverheadCost) }
+              : {}),
+            ...(parsed.availableColors !== undefined ? { colors_available: parsed.availableColors } : {}),
+            ...(parsed.availableSizes !== undefined ? { sizes_available: parsed.availableSizes } : {}),
             ...(parsed.primaryImageUrl !== undefined ? { cover_image_url: parsed.primaryImageUrl } : {}),
+            ...(parsed.frontImageUrl !== undefined ? { front_image_url: parsed.frontImageUrl } : {}),
+            ...(parsed.backImageUrl !== undefined ? { back_image_url: parsed.backImageUrl } : {}),
+            ...(parsed.sideImageUrl !== undefined ? { side_image_url: parsed.sideImageUrl } : {}),
+            ...(parsed.detailImageUrl !== undefined ? { detail_image_url: parsed.detailImageUrl } : {}),
             ...(parsed.description !== undefined
               ? { description_ar: parsed.description, description_fr: parsed.description }
               : {}),
@@ -2714,6 +2908,240 @@ export async function POST(request: NextRequest) {
         });
 
         return NextResponse.json({ status: "COMMITTED", result: refundRow }, { status: 201 });
+      }
+
+      case "UPDATE_PRODUCTION_ORDER_STAGE": {
+        const parsed = ProductionOrderStageUpdateSchema.parse(payload);
+        const { data: existingOrd, error: ordErr } = await admin
+          .from("production_orders")
+          .select("id, order_number, status")
+          .eq("id", parsed.orderId)
+          .eq("organization_id", orgId)
+          .maybeSingle();
+        if (ordErr) {
+          return NextResponse.json(
+            { ok: false, error: { code: "DB_ERROR", message: "Failed to load production order" } },
+            { status: 500 }
+          );
+        }
+        if (!existingOrd) {
+          return NextResponse.json(
+            { ok: false, error: { code: "NOT_FOUND", message: "Production order not found" } },
+            { status: 404 }
+          );
+        }
+        if (existingOrd.status === "COMPLETED") {
+          return NextResponse.json(
+            { ok: false, error: { code: "ALREADY_COMPLETED", message: "Completed orders cannot move stages" } },
+            { status: 422 }
+          );
+        }
+        const { data: updated, error: updErr } = await admin
+          .from("production_orders")
+          .update({
+            current_stage_code: parsed.stageCode,
+            ...(parsed.status ? { status: parsed.status } : {}),
+            ...(parsed.qcNotes !== undefined ? { qc_notes: parsed.qcNotes } : {}),
+            ...(parsed.scrapReason !== undefined ? { scrap_reason: parsed.scrapReason } : {}),
+            stage_updated_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", existingOrd.id)
+          .eq("organization_id", orgId)
+          .select("*")
+          .single();
+        if (updErr || !updated) {
+          return NextResponse.json(
+            { ok: false, error: { code: "DB_ERROR", message: "Failed to update production stage" } },
+            { status: 500 }
+          );
+        }
+        await writeAuditLog(admin, user, {
+          actionCode: "UPDATE_PRODUCTION_ORDER_STAGE",
+          entityType: "production_order",
+          entityId: updated.id,
+          summaryAr: `نقل أمر الإنتاج (${updated.order_number}) إلى مرحلة ${parsed.stageCode}`,
+          summaryFr: `Transfert ordre (${updated.order_number}) vers ${parsed.stageCode}`,
+        });
+        return NextResponse.json({ status: "COMMITTED", result: updated });
+      }
+
+      case "UPSERT_COLOR": {
+        const parsed = ColorUpsertSchema.parse(payload);
+        const rowPayload = {
+          organization_id: orgId,
+          code: parsed.code.toUpperCase(),
+          name_ar: parsed.nameAr,
+          name_fr: parsed.nameFr,
+          hex_code: parsed.hexCode.toUpperCase(),
+          is_active: parsed.isActive,
+          sort_order: parsed.sortOrder,
+          updated_at: new Date().toISOString(),
+        };
+        const { data: saved, error } = parsed.id && UUID_RE.test(parsed.id)
+          ? await admin.from("atelier_colors").update(rowPayload).eq("id", parsed.id).eq("organization_id", orgId).select("*").single()
+          : await admin.from("atelier_colors").insert(rowPayload).select("*").single();
+        if (error || !saved) {
+          return NextResponse.json({ ok: false, error: { code: "SAVE_FAILED", message: "Unable to save color" } }, { status: 409 });
+        }
+        await writeAuditLog(admin, user, { actionCode: "UPSERT_COLOR", entityType: "atelier_color", entityId: saved.id, summaryAr: `حفظ اللون (${saved.code})`, summaryFr: `Enregistrement couleur (${saved.code})` });
+        return NextResponse.json({ status: "COMMITTED", result: saved }, { status: 201 });
+      }
+
+      case "DELETE_COLOR": {
+        const parsed = EntityIdSchema.parse(payload);
+        const { error } = await admin.from("atelier_colors").delete().eq("id", parsed.id).eq("organization_id", orgId);
+        if (error) return NextResponse.json({ ok: false, error: { code: "DB_ERROR", message: "Unable to delete color" } }, { status: 500 });
+        await writeAuditLog(admin, user, { actionCode: "DELETE_COLOR", entityType: "atelier_color", entityId: parsed.id, summaryAr: "حذف لون من المكتبة", summaryFr: "Suppression d'une couleur" });
+        return NextResponse.json({ status: "COMMITTED" });
+      }
+
+      case "UPSERT_SIZE": {
+        const parsed = SizeUpsertSchema.parse(payload);
+        const rowPayload = {
+          organization_id: orgId,
+          scale_name: parsed.scaleName.toUpperCase(),
+          code: parsed.code.toUpperCase(),
+          label_ar: parsed.labelAr,
+          label_fr: parsed.labelFr,
+          sort_order: parsed.sortOrder,
+          is_active: parsed.isActive,
+          updated_at: new Date().toISOString(),
+        };
+        const { data: saved, error } = parsed.id && UUID_RE.test(parsed.id)
+          ? await admin.from("atelier_sizes").update(rowPayload).eq("id", parsed.id).eq("organization_id", orgId).select("*").single()
+          : await admin.from("atelier_sizes").insert(rowPayload).select("*").single();
+        if (error || !saved) {
+          return NextResponse.json({ ok: false, error: { code: "SAVE_FAILED", message: "Unable to save size" } }, { status: 409 });
+        }
+        await writeAuditLog(admin, user, { actionCode: "UPSERT_SIZE", entityType: "atelier_size", entityId: saved.id, summaryAr: `حفظ المقاس (${saved.code})`, summaryFr: `Enregistrement taille (${saved.code})` });
+        return NextResponse.json({ status: "COMMITTED", result: saved }, { status: 201 });
+      }
+
+      case "DELETE_SIZE": {
+        const parsed = EntityIdSchema.parse(payload);
+        const { error } = await admin.from("atelier_sizes").delete().eq("id", parsed.id).eq("organization_id", orgId);
+        if (error) return NextResponse.json({ ok: false, error: { code: "DB_ERROR", message: "Unable to delete size" } }, { status: 500 });
+        await writeAuditLog(admin, user, { actionCode: "DELETE_SIZE", entityType: "atelier_size", entityId: parsed.id, summaryAr: "حذف مقاس", summaryFr: "Suppression d'une taille" });
+        return NextResponse.json({ status: "COMMITTED" });
+      }
+
+      case "UPSERT_UNIT": {
+        const parsed = UnitUpsertSchema.parse(payload);
+        const rowPayload = {
+          organization_id: orgId,
+          code: parsed.code.toLowerCase(),
+          name_ar: parsed.nameAr,
+          name_fr: parsed.nameFr,
+          precision: parsed.precision,
+          is_active: parsed.isActive,
+          updated_at: new Date().toISOString(),
+        };
+        const { data: saved, error } = parsed.id && UUID_RE.test(parsed.id)
+          ? await admin.from("atelier_units").update(rowPayload).eq("id", parsed.id).eq("organization_id", orgId).select("*").single()
+          : await admin.from("atelier_units").insert(rowPayload).select("*").single();
+        if (error || !saved) {
+          return NextResponse.json({ ok: false, error: { code: "SAVE_FAILED", message: "Unable to save unit" } }, { status: 409 });
+        }
+        await writeAuditLog(admin, user, { actionCode: "UPSERT_UNIT", entityType: "atelier_unit", entityId: saved.id, summaryAr: `حفظ وحدة قياس (${saved.code})`, summaryFr: `Enregistrement unité (${saved.code})` });
+        return NextResponse.json({ status: "COMMITTED", result: saved }, { status: 201 });
+      }
+
+      case "DELETE_UNIT": {
+        const parsed = EntityIdSchema.parse(payload);
+        const { error } = await admin.from("atelier_units").delete().eq("id", parsed.id).eq("organization_id", orgId);
+        if (error) return NextResponse.json({ ok: false, error: { code: "DB_ERROR", message: "Unable to delete unit" } }, { status: 500 });
+        await writeAuditLog(admin, user, { actionCode: "DELETE_UNIT", entityType: "atelier_unit", entityId: parsed.id, summaryAr: "حذف وحدة قياس", summaryFr: "Suppression d'une unité" });
+        return NextResponse.json({ status: "COMMITTED" });
+      }
+
+      case "UPSERT_CATEGORY": {
+        const parsed = CategoryUpsertSchema.parse(payload);
+        const rowPayload = {
+          organization_id: orgId,
+          code: parsed.code.toUpperCase(),
+          domain: parsed.domain,
+          name_ar: parsed.nameAr,
+          name_fr: parsed.nameFr,
+        };
+        const { data: saved, error } = parsed.id && UUID_RE.test(parsed.id)
+          ? await admin.from("categories").update(rowPayload).eq("id", parsed.id).eq("organization_id", orgId).select("*").single()
+          : await admin.from("categories").insert(rowPayload).select("*").single();
+        if (error || !saved) {
+          return NextResponse.json({ ok: false, error: { code: "SAVE_FAILED", message: "Unable to save category" } }, { status: 409 });
+        }
+        await writeAuditLog(admin, user, { actionCode: "UPSERT_CATEGORY", entityType: "category", entityId: saved.id, summaryAr: `حفظ فئة (${saved.code})`, summaryFr: `Enregistrement catégorie (${saved.code})` });
+        return NextResponse.json({ status: "COMMITTED", result: saved }, { status: 201 });
+      }
+
+      case "DELETE_CATEGORY": {
+        const parsed = EntityIdSchema.parse(payload);
+        const { error } = await admin.from("categories").delete().eq("id", parsed.id).eq("organization_id", orgId);
+        if (error) return NextResponse.json({ ok: false, error: { code: "CATEGORY_IN_USE", message: "Category could not be deleted (it may be referenced by existing records)" } }, { status: 409 });
+        await writeAuditLog(admin, user, { actionCode: "DELETE_CATEGORY", entityType: "category", entityId: parsed.id, summaryAr: "حذف فئة", summaryFr: "Suppression d'une catégorie" });
+        return NextResponse.json({ status: "COMMITTED" });
+      }
+
+      case "UPSERT_PRODUCTION_STAGE": {
+        const parsed = ProductionStageUpsertSchema.parse(payload);
+        const rowPayload = {
+          organization_id: orgId,
+          code: parsed.code.toUpperCase(),
+          name_ar: parsed.nameAr,
+          name_fr: parsed.nameFr,
+          sort_order: parsed.sortOrder,
+          color_hex: parsed.colorHex.toUpperCase(),
+          is_qc_gate: parsed.isQcGate,
+          is_active: parsed.isActive,
+          updated_at: new Date().toISOString(),
+        };
+        const { data: saved, error } = parsed.id && UUID_RE.test(parsed.id)
+          ? await admin.from("production_stages").update(rowPayload).eq("id", parsed.id).eq("organization_id", orgId).select("*").single()
+          : await admin.from("production_stages").insert(rowPayload).select("*").single();
+        if (error || !saved) {
+          return NextResponse.json({ ok: false, error: { code: "SAVE_FAILED", message: "Unable to save production stage" } }, { status: 409 });
+        }
+        await writeAuditLog(admin, user, { actionCode: "UPSERT_PRODUCTION_STAGE", entityType: "production_stage", entityId: saved.id, summaryAr: `حفظ مرحلة إنتاج (${saved.code})`, summaryFr: `Enregistrement étape (${saved.code})` });
+        return NextResponse.json({ status: "COMMITTED", result: saved }, { status: 201 });
+      }
+
+      case "DELETE_PRODUCTION_STAGE": {
+        const parsed = EntityIdSchema.parse(payload);
+        const { error } = await admin.from("production_stages").delete().eq("id", parsed.id).eq("organization_id", orgId);
+        if (error) return NextResponse.json({ ok: false, error: { code: "DB_ERROR", message: "Unable to delete production stage" } }, { status: 500 });
+        await writeAuditLog(admin, user, { actionCode: "DELETE_PRODUCTION_STAGE", entityType: "production_stage", entityId: parsed.id, summaryAr: "حذف مرحلة إنتاج", summaryFr: "Suppression d'une étape" });
+        return NextResponse.json({ status: "COMMITTED" });
+      }
+
+      case "UPSERT_WAREHOUSE": {
+        const parsed = WarehouseUpsertSchema.parse(payload);
+        if (parsed.isDefault) {
+          await admin.from("warehouses").update({ is_default: false }).eq("organization_id", orgId);
+        }
+        const rowPayload = {
+          organization_id: orgId,
+          code: parsed.code.toUpperCase(),
+          name_ar: parsed.nameAr,
+          name_fr: parsed.nameFr,
+          location_address: parsed.locationAddress ?? null,
+          is_default: parsed.isDefault,
+        };
+        const { data: saved, error } = parsed.id && UUID_RE.test(parsed.id)
+          ? await admin.from("warehouses").update(rowPayload).eq("id", parsed.id).eq("organization_id", orgId).select("*").single()
+          : await admin.from("warehouses").insert(rowPayload).select("*").single();
+        if (error || !saved) {
+          return NextResponse.json({ ok: false, error: { code: "SAVE_FAILED", message: "Unable to save warehouse" } }, { status: 409 });
+        }
+        await writeAuditLog(admin, user, { actionCode: "UPSERT_WAREHOUSE", entityType: "warehouse", entityId: saved.id, summaryAr: `حفظ مخزن (${saved.code})`, summaryFr: `Enregistrement entrepôt (${saved.code})` });
+        return NextResponse.json({ status: "COMMITTED", result: saved }, { status: 201 });
+      }
+
+      case "DELETE_WAREHOUSE": {
+        const parsed = EntityIdSchema.parse(payload);
+        const { error } = await admin.from("warehouses").delete().eq("id", parsed.id).eq("organization_id", orgId);
+        if (error) return NextResponse.json({ ok: false, error: { code: "WAREHOUSE_IN_USE", message: "Warehouse could not be deleted" } }, { status: 409 });
+        await writeAuditLog(admin, user, { actionCode: "DELETE_WAREHOUSE", entityType: "warehouse", entityId: parsed.id, summaryAr: "حذف مخزن", summaryFr: "Suppression d'un entrepôt" });
+        return NextResponse.json({ status: "COMMITTED" });
       }
 
       default:

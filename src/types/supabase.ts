@@ -67,6 +67,120 @@ export type Database = {
           },
         ]
       }
+      atelier_colors: {
+        Row: {
+          code: string
+          created_at: string
+          hex_code: string
+          id: string
+          is_active: boolean
+          name_ar: string
+          name_fr: string
+          organization_id: string
+          sort_order: number
+          updated_at: string
+        }
+        Insert: {
+          code: string
+          created_at?: string
+          hex_code?: string
+          id?: string
+          is_active?: boolean
+          name_ar: string
+          name_fr: string
+          organization_id: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Update: {
+          code?: string
+          created_at?: string
+          hex_code?: string
+          id?: string
+          is_active?: boolean
+          name_ar?: string
+          name_fr?: string
+          organization_id?: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      atelier_sizes: {
+        Row: {
+          code: string
+          created_at: string
+          id: string
+          is_active: boolean
+          label_ar: string
+          label_fr: string
+          organization_id: string
+          scale_name: string
+          sort_order: number
+          updated_at: string
+        }
+        Insert: {
+          code: string
+          created_at?: string
+          id?: string
+          is_active?: boolean
+          label_ar: string
+          label_fr: string
+          organization_id: string
+          scale_name?: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Update: {
+          code?: string
+          created_at?: string
+          id?: string
+          is_active?: boolean
+          label_ar?: string
+          label_fr?: string
+          organization_id?: string
+          scale_name?: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      atelier_units: {
+        Row: {
+          code: string
+          created_at: string
+          id: string
+          is_active: boolean
+          name_ar: string
+          name_fr: string
+          organization_id: string
+          precision: number
+          updated_at: string
+        }
+        Insert: {
+          code: string
+          created_at?: string
+          id?: string
+          is_active?: boolean
+          name_ar: string
+          name_fr: string
+          organization_id: string
+          precision?: number
+          updated_at?: string
+        }
+        Update: {
+          code?: string
+          created_at?: string
+          id?: string
+          is_active?: boolean
+          name_ar?: string
+          name_fr?: string
+          organization_id?: string
+          precision?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
       audit_logs: {
         Row: {
           action_code: string
@@ -438,6 +552,7 @@ export type Database = {
       finished_products: {
         Row: {
           available_qty: number
+          barcode: string | null
           color_label: string
           created_at: string
           id: string
@@ -448,15 +563,18 @@ export type Database = {
           organization_id: string
           primary_image_url: string | null
           production_order_id: string | null
+          reorder_level: number
           reserved_qty: number
           selling_price: number
           size_label: string
           sku: string
           unit_cost: number
           updated_at: string
+          variant_color_hex: string | null
         }
         Insert: {
           available_qty?: number
+          barcode?: string | null
           color_label: string
           created_at?: string
           id?: string
@@ -467,15 +585,18 @@ export type Database = {
           organization_id: string
           primary_image_url?: string | null
           production_order_id?: string | null
+          reorder_level?: number
           reserved_qty?: number
           selling_price?: number
           size_label: string
           sku: string
           unit_cost?: number
           updated_at?: string
+          variant_color_hex?: string | null
         }
         Update: {
           available_qty?: number
+          barcode?: string | null
           color_label?: string
           created_at?: string
           id?: string
@@ -486,12 +607,14 @@ export type Database = {
           organization_id?: string
           primary_image_url?: string | null
           production_order_id?: string | null
+          reorder_level?: number
           reserved_qty?: number
           selling_price?: number
           size_label?: string
           sku?: string
           unit_cost?: number
           updated_at?: string
+          variant_color_hex?: string | null
         }
         Relationships: [
           {
@@ -751,7 +874,9 @@ export type Database = {
           reference_id: string
           reference_type: string
           total_cost: number
+          lot_reference: string | null
           unit_cost: number
+          warehouse_id: string | null
         }
         Insert: {
           balance_after_available: number
@@ -769,7 +894,9 @@ export type Database = {
           reference_id: string
           reference_type: string
           total_cost?: number
+          lot_reference?: string | null
           unit_cost?: number
+          warehouse_id?: string | null
         }
         Update: {
           balance_after_available?: number
@@ -786,8 +913,10 @@ export type Database = {
           reason?: string
           reference_id?: string
           reference_type?: string
+          lot_reference?: string | null
           total_cost?: number
           unit_cost?: number
+          warehouse_id?: string | null
         }
         Relationships: [
           {
@@ -1345,6 +1474,48 @@ export type Database = {
           },
         ]
       }
+      production_stages: {
+        Row: {
+          code: string
+          color_hex: string
+          created_at: string
+          id: string
+          is_active: boolean
+          is_qc_gate: boolean
+          name_ar: string
+          name_fr: string
+          organization_id: string
+          sort_order: number
+          updated_at: string
+        }
+        Insert: {
+          code: string
+          color_hex?: string
+          created_at?: string
+          id?: string
+          is_active?: boolean
+          is_qc_gate?: boolean
+          name_ar: string
+          name_fr: string
+          organization_id: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Update: {
+          code?: string
+          color_hex?: string
+          created_at?: string
+          id?: string
+          is_active?: boolean
+          is_qc_gate?: boolean
+          name_ar?: string
+          name_fr?: string
+          organization_id?: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
       production_orders: {
         Row: {
           accepted_qty: number
@@ -1369,6 +1540,9 @@ export type Database = {
           size_label: string
           status: string
           target_qty: number
+          qc_notes: string | null
+          scrap_reason: string | null
+          stage_updated_at: string | null
           total_order_cost: number
           unit_production_cost: number
           updated_at: string
@@ -1396,6 +1570,9 @@ export type Database = {
           size_label: string
           status?: string
           target_qty: number
+          qc_notes?: string | null
+          scrap_reason?: string | null
+          stage_updated_at?: string | null
           total_order_cost?: number
           unit_production_cost?: number
           updated_at?: string
@@ -1423,6 +1600,9 @@ export type Database = {
           size_label?: string
           status?: string
           target_qty?: number
+          qc_notes?: string | null
+          scrap_reason?: string | null
+          stage_updated_at?: string | null
           total_order_cost?: number
           unit_production_cost?: number
           updated_at?: string
@@ -1580,14 +1760,17 @@ export type Database = {
           received_at: string | null
           remaining_amount: number
           subtotal: number
+          lot_reference: string | null
           supplier_id: string
           total_amount: number
+          warehouse_id: string | null
         }
         Insert: {
           created_at?: string
           created_by?: string | null
           id?: string
           idempotency_key: string
+          lot_reference?: string | null
           notes?: string | null
           organization_id: string
           paid_amount?: number
@@ -1600,12 +1783,14 @@ export type Database = {
           subtotal?: number
           supplier_id: string
           total_amount?: number
+          warehouse_id?: string | null
         }
         Update: {
           created_at?: string
           created_by?: string | null
           id?: string
           idempotency_key?: string
+          lot_reference?: string | null
           notes?: string | null
           organization_id?: string
           paid_amount?: number
@@ -1618,6 +1803,7 @@ export type Database = {
           subtotal?: number
           supplier_id?: string
           total_amount?: number
+          warehouse_id?: string | null
         }
         Relationships: [
           {
@@ -2143,8 +2329,20 @@ export type Database = {
           owner_name: string
           phone: string | null
           rc_number: string | null
+          barcode_height_mm: number
+          barcode_width_mm: number
+          currency_display: string
+          default_payment_terms: string
+          default_print_format: string
+          invoice_footer_ar: string | null
+          invoice_footer_fr: string | null
+          invoice_prefix: string
+          low_stock_default_threshold: number
+          next_invoice_number: number
+          tax_id_ai: string | null
           tax_id_nif: string | null
           tax_id_nis: string | null
+          thermal_width_mm: number
           timezone: string
           updated_at: string
           workshop_name_ar: string
@@ -2153,16 +2351,28 @@ export type Database = {
         Insert: {
           address_ar?: string | null
           address_fr?: string | null
+          barcode_height_mm?: number
+          barcode_width_mm?: number
           currency?: string
+          currency_display?: string
+          default_payment_terms?: string
+          default_print_format?: string
           default_tax_percent?: number
           id?: string
+          invoice_footer_ar?: string | null
+          invoice_footer_fr?: string | null
+          invoice_prefix?: string
           logo_url?: string | null
+          low_stock_default_threshold?: number
+          next_invoice_number?: number
           organization_id: string
           owner_name?: string
           phone?: string | null
           rc_number?: string | null
+          tax_id_ai?: string | null
           tax_id_nif?: string | null
           tax_id_nis?: string | null
+          thermal_width_mm?: number
           timezone?: string
           updated_at?: string
           workshop_name_ar?: string
@@ -2171,16 +2381,28 @@ export type Database = {
         Update: {
           address_ar?: string | null
           address_fr?: string | null
+          barcode_height_mm?: number
+          barcode_width_mm?: number
           currency?: string
+          currency_display?: string
+          default_payment_terms?: string
+          default_print_format?: string
           default_tax_percent?: number
           id?: string
+          invoice_footer_ar?: string | null
+          invoice_footer_fr?: string | null
+          invoice_prefix?: string
           logo_url?: string | null
+          low_stock_default_threshold?: number
+          next_invoice_number?: number
           organization_id?: string
           owner_name?: string
           phone?: string | null
           rc_number?: string | null
+          tax_id_ai?: string | null
           tax_id_nif?: string | null
           tax_id_nis?: string | null
+          thermal_width_mm?: number
           timezone?: string
           updated_at?: string
           workshop_name_ar?: string

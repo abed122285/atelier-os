@@ -1,8 +1,11 @@
 "use client";
 
-import React, { useState } from "react";
-import { formatDZD, Language } from "@/context/AtelierStoreContext";
+import React, { useEffect, useMemo, useState } from "react";
+import { formatDZD, Language, ProductionOrderItem } from "@/context/AtelierStoreContext";
+import { openPrintableBarcodeLabels, openPrintableWorkOrder, ProductionStage } from "@/lib/catalog";
 import { LucideIcon } from "@/components/icons/LucideIcons";
+import { AtelierModal } from "@/components/ui/AtelierModal";
+import { BarcodeSvg } from "@/components/ui/BarcodeSvg";
 
 interface ProductionSharedProps {
   state: any;
@@ -10,266 +13,645 @@ interface ProductionSharedProps {
   t: (ar: string, fr: string) => string;
 }
 
-export function ModelsView({
-  state,
-  lang,
-  t,
-  addModel,
-}: ProductionSharedProps & { addModel: (m: any) => Promise<{ ok: boolean } | void> }) {
-  const isAr = lang === "ar";
-  const [showAdd, setShowAdd] = useState(false);
-  const [form, setForm] = useState({ code: "", nameAr: "", nameFr: "", category: "Abaya Couture", laborCost: 15000, retailPrice: 60000 });
-
-  const computeMaterialCost = (bom: Array<{ materialId: string; qtyPerUnit: number; wastePct: number }>) => {
-    return (bom || []).reduce((sum, line) => {
-      const mat = state.materials.find((m: any) => m.id === line.materialId);
-      const unitCost = mat ? mat.cost : 0;
-      return sum + unitCost * line.qtyPerUnit * (1 + (line.wastePct || 0) / 100);
-    }, 0);
-  };
-
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!form.nameAr.trim()) return;
-    const res = await addModel({
-      code: form.code.trim() || `MDL-${Date.now().toString().slice(-4)}`,
-      nameAr: form.nameAr.trim(),
-      nameFr: form.nameFr.trim() || form.nameAr.trim(),
-      category: form.category,
-      sizes: ["S", "M", "L", "XL"],
-      laborCost: Number(form.laborCost) || 0,
-      overheadCost: 3000,
-      retailPrice: Number(form.retailPrice) || 0,
-      image: "/assets/abaya_black.webp",
-      bom: state.materials[0] ? [{ materialId: state.materials[0].id, qtyPerUnit: 3.5, wastePct: 5 }] : [],
-    });
-    if (res?.ok) {
-      setShowAdd(false);
-      setForm({ code: "", nameAr: "", nameFr: "", category: "Abaya Couture", laborCost: 15000, retailPrice: 60000 });
-    }
-  };
-
-  return (
-    <div className="space-y-4">
-      <div className="flex justify-between items-center">
-        <div className="text-xs opacity-75">{t(`الموديلات وبطاقات BOM: ${state.models.length}`, `Modèles & nomenclatures BOM: ${state.models.length}`)}</div>
-        <button type="button" onClick={() => setShowAdd((v) => !v)} className="min-h-[40px] px-4 py-2 rounded-xl bg-[#9E772F] text-white text-xs font-semibold flex items-center gap-1.5">
-          <LucideIcon name="Plus" size={15} />
-          <span>{t("إضافة موديل جديد", "Nouveau Modèle")}</span>
-        </button>
-      </div>
-
-      {showAdd && (
-        <form onSubmit={handleSave} className="p-4 rounded-2xl border border-[#C8A45D]/35 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-          <input required placeholder={t("اسم الموديل بالعربية *", "Nom modèle AR *")} value={form.nameAr} onChange={(e) => setForm({ ...form, nameAr: e.target.value })} className="px-3 py-2 rounded-xl border border-[#C8A45D]/30 bg-transparent" />
-          <input placeholder={t("الاسم بالفرنسية", "Nom FR")} value={form.nameFr} onChange={(e) => setForm({ ...form, nameFr: e.target.value })} className="px-3 py-2 rounded-xl border border-[#C8A45D]/30 bg-transparent" />
-          <input placeholder={t("الفئة (عباية، كراكو...)", "Catégorie")} value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className="px-3 py-2 rounded-xl border border-[#C8A45D]/30 bg-transparent" />
-          <input type="number" min={0} placeholder={t("تكلفة اليد العاملة", "Main d'œuvre DZD")} value={form.laborCost} onChange={(e) => setForm({ ...form, laborCost: Number(e.target.value) })} className="px-3 py-2 rounded-xl border border-[#C8A45D]/30 bg-transparent font-mono" />
-          <input type="number" min={0} placeholder={t("سعر البيع المقترح", "Prix vente DZD")} value={form.retailPrice} onChange={(e) => setForm({ ...form, retailPrice: Number(e.target.value) })} className="px-3 py-2 rounded-xl border border-[#C8A45D]/30 bg-transparent font-mono" />
-          <button type="submit" className="py-2 rounded-xl bg-[#9E772F] text-white font-bold">{t("حفظ الموديل", "Enregistrer")}</button>
-        </form>
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        {state.models.map((mod: any) => {
-          const matCost = computeMaterialCost(mod.bom);
-          const totalUnitCost = Math.round(matCost + mod.laborCost + (mod.overheadCost || 0));
-          const margin = mod.retailPrice - totalUnitCost;
-          return (
-            <div key={mod.id} className="rounded-2xl border border-[#C8A45D]/25 overflow-hidden flex flex-col">
-              <div className="h-44 bg-[#0F0F12] relative overflow-hidden">
-                <img src={mod.image || "/assets/abaya_black.webp"} alt={mod.nameFr} className="w-full h-full object-cover" />
-                <span className="absolute top-3 start-3 px-2.5 py-1 rounded-full text-[11px] font-mono bg-black/75 text-[#E5C882]">
-                  {mod.code}
-                </span>
-              </div>
-              <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
-                <div className="space-y-1">
-                  <div className="text-[11px] text-[#9E772F] font-semibold">{mod.category}</div>
-                  <h3 className="text-sm font-bold">{isAr ? mod.nameAr : mod.nameFr}</h3>
-                  <div className="flex flex-wrap gap-1 pt-1">
-                    {(mod.sizes || []).map((sz: string) => (
-                      <span key={sz} className="px-2 py-0.5 rounded-md border border-[#C8A45D]/30 text-[10px] font-mono">{sz}</span>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="pt-2 border-t border-[#C8A45D]/15 space-y-1 text-xs">
-                  <div className="font-semibold opacity-80">{t("قائمة المواد (BOM):", "Nomenclature BOM :")}</div>
-                  {(mod.bom || []).map((b: any, i: number) => {
-                    const mat = state.materials.find((m: any) => m.id === b.materialId);
-                    return (
-                      <div key={i} className="flex justify-between opacity-75">
-                        <span>{mat ? (isAr ? mat.nameAr : mat.nameFr) : b.materialId}</span>
-                        <span className="font-mono">{b.qtyPerUnit} {mat?.unit || ""} (+{b.wastePct}%)</span>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div className="pt-2 border-t border-[#C8A45D]/15 grid grid-cols-3 gap-2 text-center text-[11px]">
-                  <div>
-                    <div className="opacity-65">{t("التكلفة", "Coût")}</div>
-                    <div className="font-mono font-bold">{formatDZD(totalUnitCost, lang)}</div>
-                  </div>
-                  <div>
-                    <div className="opacity-65">{t("سعر البيع", "Vente")}</div>
-                    <div className="font-mono font-bold text-[#9E772F]">{formatDZD(mod.retailPrice, lang)}</div>
-                  </div>
-                  <div>
-                    <div className="opacity-65">{t("الهامش", "Marge")}</div>
-                    <div className="font-mono font-bold text-emerald-600">{formatDZD(margin, lang)}</div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
 export function ProductionView({
   state,
   lang,
   t,
   createProductionOrder,
-  advanceProductionStage,
+  assignProductionOrder,
+  updateProductionOrderStage,
+  completeProductionOrder,
+  initialPreset,
+  onClearPreset,
 }: ProductionSharedProps & {
   createProductionOrder: (payload: any) => Promise<{ ok: boolean } | void>;
-  advanceProductionStage: (orderId: string) => Promise<{ ok: boolean } | void>;
+  assignProductionOrder: (orderId: string, artisan: string) => Promise<{ ok: boolean } | void>;
+  updateProductionOrderStage: (
+    orderId: string,
+    stageCode: string,
+    extra?: { status?: string; qcNotes?: string; scrapReason?: string }
+  ) => Promise<{ ok: boolean } | void>;
+  completeProductionOrder: (params: {
+    productionOrderId: string;
+    producedQty: number;
+    acceptedQty: number;
+    rejectedQty: number;
+    directLaborCost: number;
+    qcNotes?: string;
+    scrapReason?: string;
+  }) => Promise<{ ok: boolean } | void>;
+  initialPreset?: { modelId: string; color?: string; size?: string } | null;
+  onClearPreset?: () => void;
 }) {
   const isAr = lang === "ar";
+  const stages: ProductionStage[] = useMemo(
+    () =>
+      [...(state.productionStages || [])]
+        .filter((s: ProductionStage) => s.isActive !== false)
+        .sort((a: ProductionStage, b: ProductionStage) => a.sortOrder - b.sortOrder),
+    [state.productionStages]
+  );
+
   const [showAdd, setShowAdd] = useState(false);
   const [modelId, setModelId] = useState(state.models[0]?.id || "");
   const [size, setSize] = useState("M");
-  const [color, setColor] = useState("Noir & Or");
+  const [color, setColor] = useState("Noir");
   const [qty, setQty] = useState(3);
-  const [artisan, setArtisan] = useState("فاطمة الزهراء");
+  const [artisan, setArtisan] = useState("");
+  const [dueDate, setDueDate] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"ACTIVE" | "COMPLETED" | "ALL">("ACTIVE");
+
+  const [assignModal, setAssignModal] = useState<ProductionOrderItem | null>(null);
+  const [assignName, setAssignName] = useState("");
+
+  const [qcModal, setQcModal] = useState<ProductionOrderItem | null>(null);
+  const [qcForm, setQcForm] = useState({
+    producedQty: 1,
+    acceptedQty: 1,
+    rejectedQty: 0,
+    directLaborCost: 0,
+    qcNotes: "",
+    scrapReason: "",
+  });
+
+  useEffect(() => {
+    if (initialPreset?.modelId) {
+      setModelId(initialPreset.modelId);
+      if (initialPreset.color) setColor(initialPreset.color);
+      if (initialPreset.size) setSize(initialPreset.size);
+      setShowAdd(true);
+      onClearPreset?.();
+    }
+  }, [initialPreset, onClearPreset]);
+
+  useEffect(() => {
+    if (!modelId && state.models[0]?.id) {
+      setModelId(state.models[0].id);
+    }
+  }, [modelId, state.models]);
+
+  const activeOrders = useMemo(() => {
+    return (state.productionOrders || []).filter((po: ProductionOrderItem) => {
+      if (statusFilter === "ACTIVE") return po.status !== "COMPLETED";
+      if (statusFilter === "COMPLETED") return po.status === "COMPLETED";
+      return true;
+    });
+  }, [state.productionOrders, statusFilter]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await createProductionOrder({ modelId, size, color, qty: Number(qty) || 1, artisan });
+    if (!modelId) return;
+    const res = await createProductionOrder({
+      modelId,
+      size,
+      color,
+      qty: Math.max(1, Number(qty) || 1),
+      artisan: artisan.trim(),
+      dueDate: dueDate || undefined,
+      stageCode: stages[0]?.code || "CUTTING",
+    });
     if (res?.ok) {
       setShowAdd(false);
+      setArtisan("");
     }
   };
 
+  const openQcModal = (po: ProductionOrderItem) => {
+    setQcModal(po);
+    setQcForm({
+      producedQty: po.qty,
+      acceptedQty: po.qty,
+      rejectedQty: 0,
+      directLaborCost: po.laborCost ?? 0,
+      qcNotes: po.qcNotes || "",
+      scrapReason: po.scrapReason || "",
+    });
+  };
+
+  const handlePrintOrder = (po: ProductionOrderItem) => {
+    const mod = state.models.find((m: any) => m.id === po.modelId);
+    const bomLines = (mod?.bom || []).map((b: any) => {
+      const mat = state.materials.find((m: any) => m.id === b.materialId);
+      const needed = (Number(b.qtyPerUnit || 0) * (1 + Number(b.wastePct || 0) / 100) * po.qty).toFixed(2);
+      return {
+        name: mat ? (isAr ? mat.nameAr : mat.nameFr) : b.materialId,
+        qty: `${needed} ${mat?.unit || ""}`,
+        note: b.note || "",
+      };
+    });
+    const stageObj = stages.find((s) => s.code === po.stageCode);
+    openPrintableWorkOrder({
+      houseName: isAr ? state.workshop.nameAr || state.workshop.name : state.workshop.nameFr || state.workshop.name,
+      orderCode: po.code,
+      modelName: mod ? (isAr ? mod.nameAr : mod.nameFr) : po.modelId,
+      modelCode: mod?.code || "",
+      color: po.color,
+      size: po.size,
+      qty: po.qty,
+      artisan: po.artisan,
+      stage: stageObj ? (isAr ? stageObj.nameAr : stageObj.nameFr) : po.stageCode,
+      dueDate: po.dueDate,
+      bomLines,
+      notes: po.qcNotes || undefined,
+    });
+  };
+
+  const colorOptions = (state.colors || []).map((c: any) => (isAr ? c.nameAr : c.nameFr));
+  const sizeOptions = (state.sizes || []).map((s: any) => (isAr ? s.labelAr : s.labelFr));
+
   return (
-    <div className="space-y-4">
-      <div className="flex justify-between items-center">
-        <div className="text-xs opacity-75">{t(`أوامر الإنتاج: ${state.productionOrders.length}`, `Ordres de production: ${state.productionOrders.length}`)}</div>
-        <button type="button" onClick={() => setShowAdd((v) => !v)} className="min-h-[40px] px-4 py-2 rounded-xl bg-[#9E772F] text-white text-xs font-semibold flex items-center gap-1.5">
+    <div className="space-y-5">
+      {/* Toolbar */}
+      <div
+        className="rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3"
+        style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}
+      >
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {(["ACTIVE", "COMPLETED", "ALL"] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setStatusFilter(k)}
+              className="px-3 py-1.5 rounded-xl border font-semibold transition-colors"
+              style={{
+                borderColor: statusFilter === k ? "var(--accent)" : "var(--border)",
+                backgroundColor: statusFilter === k ? "var(--accent-soft)" : "transparent",
+                color: statusFilter === k ? "var(--accent)" : "var(--text-primary)",
+              }}
+            >
+              {k === "ACTIVE" ? t("جارية", "En cours") : k === "COMPLETED" ? t("مكتملة", "Terminés") : t("الكل", "Tous")}
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setShowAdd(true)}
+          className="min-h-[40px] px-4 rounded-xl text-white text-xs font-semibold flex items-center gap-1.5"
+          style={{ backgroundColor: "var(--accent)" }}
+        >
           <LucideIcon name="Plus" size={15} />
           <span>{t("إنشاء أمر إنتاج", "Nouvel Ordre")}</span>
         </button>
       </div>
 
-      {showAdd && (
-        <form onSubmit={handleCreate} className="p-4 rounded-2xl border border-[#C8A45D]/35 grid grid-cols-1 sm:grid-cols-5 gap-3 text-xs">
-          <select value={modelId} onChange={(e) => setModelId(e.target.value)} className="px-3 py-2 rounded-xl border border-[#C8A45D]/30 bg-transparent">
-            {state.models.map((m: any) => <option key={m.id} value={m.id}>{isAr ? m.nameAr : m.nameFr}</option>)}
-          </select>
-          <select value={size} onChange={(e) => setSize(e.target.value)} className="px-3 py-2 rounded-xl border border-[#C8A45D]/30 bg-transparent">
-            {["S", "M", "L", "XL"].map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
-          <input type="number" min={1} value={qty} onChange={(e) => setQty(Number(e.target.value))} placeholder={t("الكمية", "Qté")} className="px-3 py-2 rounded-xl border border-[#C8A45D]/30 bg-transparent font-mono" />
-          <input value={artisan} onChange={(e) => setArtisan(e.target.value)} placeholder={t("الحرفية المسؤولة", "Artisane")} className="px-3 py-2 rounded-xl border border-[#C8A45D]/30 bg-transparent" />
-          <button type="submit" className="py-2 rounded-xl bg-[#9E772F] text-white font-bold">{t("إطلاق الأمر", "Lancer")}</button>
-        </form>
-      )}
+      {/* Kanban Board (Dynamic stages from Settings) */}
+      <div className="overflow-x-auto pb-2">
+        <div className="flex gap-4 min-w-max lg:min-w-0 lg:grid" style={{ gridTemplateColumns: `repeat(${Math.min(stages.length, 6)}, minmax(220px, 1fr))` }}>
+          {stages.map((st, stageIdx) => {
+            const columnOrders = activeOrders.filter((po: ProductionOrderItem) => {
+              if (po.status === "COMPLETED") return stageIdx === stages.length - 1;
+              return po.stageCode === st.code || (stageIdx === 0 && !stages.some((x) => x.code === po.stageCode));
+            });
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {state.productionOrders.map((po: any) => {
-          const mod = state.models.find((m: any) => m.id === po.modelId);
-          return (
-            <div key={po.id} className="p-5 rounded-2xl border border-[#C8A45D]/25 space-y-3">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="text-xs font-mono text-[#9E772F] font-bold">{po.code}</div>
-                  <h3 className="text-sm font-bold">{mod ? (isAr ? mod.nameAr : mod.nameFr) : po.modelId}</h3>
-                  <p className="text-xs opacity-75">{t("المقاس:", "Taille:")} {po.size} • {po.color} • {po.qty} {t("قطع", "pcs")}</p>
+            return (
+              <div
+                key={st.id}
+                className="w-[260px] lg:w-auto rounded-2xl border flex flex-col max-h-[70vh]"
+                style={{ backgroundColor: "var(--surface-muted)", borderColor: "var(--border)" }}
+              >
+                <div className="px-3.5 py-3 border-b flex items-center justify-between gap-2 shrink-0" style={{ borderColor: "var(--border)" }}>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: st.colorHex }} />
+                    <span className="text-xs font-bold truncate">{isAr ? st.nameAr : st.nameFr}</span>
+                    {st.isQcGate && (
+                      <span className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-red-500/15 text-red-600 dark:text-red-400 shrink-0">
+                        QC
+                      </span>
+                    )}
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full font-mono text-[10px] font-bold" style={{ backgroundColor: "var(--surface)" }}>
+                    {columnOrders.length}
+                  </span>
                 </div>
-                <span className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${po.progress >= 100 ? "bg-emerald-500/15 text-emerald-700" : "bg-[#C8A45D]/20 text-[#9E772F]"}`}>
-                  {po.stage} ({po.progress}%)
-                </span>
-              </div>
 
-              <div className="w-full h-2 rounded-full bg-[#C8A45D]/15 overflow-hidden">
-                <div className="h-full bg-[#9E772F] transition-all" style={{ width: `${po.progress}%` }} />
-              </div>
+                <div className="p-2.5 space-y-2.5 overflow-y-auto flex-1">
+                  {columnOrders.length === 0 ? (
+                    <div className="p-4 text-center text-[11px] opacity-55 border border-dashed rounded-xl" style={{ borderColor: "var(--border)" }}>
+                      {t("لا توجد أوامر في هذه المرحلة", "Aucun ordre")}
+                    </div>
+                  ) : (
+                    columnOrders.map((po: ProductionOrderItem) => {
+                      const mod = state.models.find((m: any) => m.id === po.modelId);
+                      const prevStage = stageIdx > 0 ? stages[stageIdx - 1] : null;
+                      const nextStage = stageIdx < stages.length - 1 ? stages[stageIdx + 1] : null;
+                      return (
+                        <div
+                          key={po.id}
+                          className="rounded-xl border p-3 space-y-2 text-xs"
+                          style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}
+                        >
+                          <div className="flex items-start justify-between gap-1.5">
+                            <div className="min-w-0">
+                              <div className="font-mono text-[10px] font-bold" style={{ color: "var(--accent)" }}>
+                                {po.code}
+                              </div>
+                              <div className="font-bold truncate">
+                                {mod ? (isAr ? mod.nameAr : mod.nameFr) : po.modelId}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handlePrintOrder(po)}
+                              title={t("طباعة بطاقة الإنتاج", "Imprimer fiche")}
+                              aria-label={t("طباعة بطاقة الإنتاج", "Imprimer fiche")}
+                              className="p-1.5 rounded-lg border shrink-0 hover:opacity-80"
+                              style={{ borderColor: "var(--border)" }}
+                            >
+                              <LucideIcon name="Printer" size={12} />
+                            </button>
+                          </div>
 
-              <div className="flex items-center justify-between text-xs pt-1">
-                <span className="opacity-75">{po.artisan} • {formatDZD(po.totalCost, lang)}</span>
-                {po.progress < 100 && (
-                  <button
-                    type="button"
-                    onClick={() => advanceProductionStage(po.id)}
-                    className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#9E772F] text-white font-semibold"
-                  >
-                    {t("المرحلة التالية", "Étape suivante")}
-                  </button>
-                )}
+                          <div className="text-[11px] flex flex-wrap gap-x-2 opacity-80">
+                            <span>{po.color}</span>
+                            <span className="font-mono">/ {po.size}</span>
+                            <span className="font-mono font-bold">× {po.qty}</span>
+                          </div>
+
+                          <div className="flex items-center justify-between text-[10px]" style={{ color: "var(--text-secondary)" }}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAssignModal(po);
+                                setAssignName(po.artisan || "");
+                              }}
+                              className="underline hover:opacity-80 truncate max-w-[140px]"
+                            >
+                              {po.artisan || t("تعيين حرفية...", "Assigner...")}
+                            </button>
+                            <span className="font-mono tabular-nums">{po.dueDate}</span>
+                          </div>
+
+                          {po.status === "COMPLETED" ? (
+                            <div className="pt-1.5 border-t text-[10px] flex justify-between text-emerald-600 dark:text-emerald-400 font-semibold" style={{ borderColor: "var(--border-subtle)" }}>
+                              <span>{t("مكتمل ✓", "Terminé ✓")}</span>
+                              <span className="font-mono">{po.acceptedQty ?? po.qty}/{po.qty}</span>
+                            </div>
+                          ) : (
+                            <div className="pt-1.5 border-t flex items-center justify-between gap-1.5" style={{ borderColor: "var(--border-subtle)" }}>
+                              {prevStage ? (
+                                <button
+                                  type="button"
+                                  onClick={() => updateProductionOrderStage(po.id, prevStage.code)}
+                                  className="px-2 py-1 rounded-lg border text-[10px]"
+                                  style={{ borderColor: "var(--border)" }}
+                                  title={isAr ? prevStage.nameAr : prevStage.nameFr}
+                                >
+                                  {isAr ? "→" : "←"}
+                                </button>
+                              ) : (
+                                <span />
+                              )}
+
+                              {st.isQcGate || !nextStage ? (
+                                <button
+                                  type="button"
+                                  onClick={() => openQcModal(po)}
+                                  className="flex-1 py-1 px-2 rounded-lg text-white text-[10px] font-bold"
+                                  style={{ backgroundColor: st.isQcGate ? "#B42318" : "var(--accent)" }}
+                                >
+                                  {t("فحص QC وإنهاء", "QC & Terminer")}
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => updateProductionOrderStage(po.id, nextStage.code)}
+                                  className="flex-1 py-1 px-2 rounded-lg text-white text-[10px] font-semibold"
+                                  style={{ backgroundColor: "var(--accent)" }}
+                                >
+                                  {isAr ? nextStage.nameAr : nextStage.nameFr}
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Create Order Modal */}
+      <AtelierModal
+        open={showAdd}
+        onClose={() => setShowAdd(false)}
+        title={t("إنشاء أمر إنتاج جديد", "Nouvel Ordre de Production")}
+        maxWidthClass="max-w-xl"
+      >
+        <form onSubmit={handleCreate} className="space-y-3 text-xs">
+          <div>
+            <label className="block font-semibold mb-1">{t("الموديل", "Modèle")}</label>
+            <select value={modelId} onChange={(e) => setModelId(e.target.value)} className="w-full px-3 py-2 rounded-xl border bg-transparent" style={{ borderColor: "var(--border)" }}>
+              {state.models.map((m: any) => (
+                <option key={m.id} value={m.id}>{isAr ? m.nameAr : m.nameFr} ({m.code})</option>
+              ))}
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold mb-1">{t("اللون", "Couleur")}</label>
+              <input list="po-colors" value={color} onChange={(e) => setColor(e.target.value)} className="w-full px-3 py-2 rounded-xl border bg-transparent" style={{ borderColor: "var(--border)" }} />
+              <datalist id="po-colors">
+                {colorOptions.map((c: string) => <option key={c} value={c} />)}
+              </datalist>
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">{t("المقاس", "Taille")}</label>
+              <input list="po-sizes" value={size} onChange={(e) => setSize(e.target.value)} className="w-full px-3 py-2 rounded-xl border bg-transparent font-mono" style={{ borderColor: "var(--border)" }} />
+              <datalist id="po-sizes">
+                {sizeOptions.map((s: string) => <option key={s} value={s} />)}
+              </datalist>
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">{t("الكمية", "Quantité")}</label>
+              <input type="number" min={1} value={qty} onChange={(e) => setQty(Number(e.target.value))} className="w-full px-3 py-2 rounded-xl border font-mono bg-transparent" style={{ borderColor: "var(--border)" }} />
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">{t("تاريخ التسليم", "Échéance")}</label>
+              <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-mono bg-transparent" style={{ borderColor: "var(--border)" }} />
+            </div>
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">{t("الحرفية / الخياطة المسؤولة", "Artisane responsable")}</label>
+            <input value={artisan} onChange={(e) => setArtisan(e.target.value)} className="w-full px-3 py-2 rounded-xl border bg-transparent" style={{ borderColor: "var(--border)" }} />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setShowAdd(false)} className="px-4 py-2 rounded-xl border" style={{ borderColor: "var(--border)" }}>{t("إلغاء", "Annuler")}</button>
+            <button type="submit" className="px-5 py-2 rounded-xl text-white font-bold" style={{ backgroundColor: "var(--accent)" }}>{t("إطلاق الأمر", "Lancer")}</button>
+          </div>
+        </form>
+      </AtelierModal>
+
+      {/* Assign Artisan Modal */}
+      <AtelierModal
+        open={Boolean(assignModal)}
+        onClose={() => setAssignModal(null)}
+        title={t(`تعيين حرفية — ${assignModal?.code || ""}`, `Assigner artisane — ${assignModal?.code || ""}`)}
+        maxWidthClass="max-w-md"
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!assignModal || !assignName.trim()) return;
+            const res = await assignProductionOrder(assignModal.id, assignName.trim());
+            if (res?.ok) setAssignModal(null);
+          }}
+          className="space-y-3 text-xs"
+        >
+          <input required placeholder={t("اسم الحرفية أو الورشة", "Nom de l'artisane")} value={assignName} onChange={(e) => setAssignName(e.target.value)} className="w-full px-3 py-2 rounded-xl border bg-transparent" style={{ borderColor: "var(--border)" }} />
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setAssignModal(null)} className="px-4 py-2 rounded-xl border" style={{ borderColor: "var(--border)" }}>{t("إلغاء", "Annuler")}</button>
+            <button type="submit" className="px-4 py-2 rounded-xl text-white font-bold" style={{ backgroundColor: "var(--accent)" }}>{t("حفظ", "Enregistrer")}</button>
+          </div>
+        </form>
+      </AtelierModal>
+
+      {/* QC Inspection & Completion Modal */}
+      <AtelierModal
+        open={Boolean(qcModal)}
+        onClose={() => setQcModal(null)}
+        title={t(`فحص الجودة وإدخال المخزون — ${qcModal?.code || ""}`, `Contrôle Qualité (QC) — ${qcModal?.code || ""}`)}
+        subtitle={t("يجب أن يساوي (المقبول + المرفوض) إجمالي الكمية المنتَجة.", "Accepté + Rejeté doit égaler la quantité produite.")}
+        maxWidthClass="max-w-lg"
+      >
+        {qcModal && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (qcForm.acceptedQty + qcForm.rejectedQty !== qcForm.producedQty) return;
+              const res = await completeProductionOrder({
+                productionOrderId: qcModal.id,
+                producedQty: Number(qcForm.producedQty),
+                acceptedQty: Number(qcForm.acceptedQty),
+                rejectedQty: Number(qcForm.rejectedQty),
+                directLaborCost: Number(qcForm.directLaborCost) || 0,
+                qcNotes: qcForm.qcNotes || undefined,
+                scrapReason: qcForm.scrapReason || undefined,
+              });
+              if (res?.ok) setQcModal(null);
+            }}
+            className="space-y-3 text-xs"
+          >
+            <div className="grid grid-cols-3 gap-2.5">
+              <div>
+                <label className="block font-semibold mb-1">{t("المنتَجة", "Produite")}</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={qcForm.producedQty}
+                  onChange={(e) => {
+                    const p = Math.max(1, Number(e.target.value));
+                    setQcForm({ ...qcForm, producedQty: p, acceptedQty: Math.max(0, p - qcForm.rejectedQty) });
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border font-mono bg-transparent"
+                  style={{ borderColor: "var(--border)" }}
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1 text-emerald-600">{t("مقبولة (للمخزون)", "Acceptée")}</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={qcForm.producedQty}
+                  value={qcForm.acceptedQty}
+                  onChange={(e) => {
+                    const a = Math.max(0, Math.min(qcForm.producedQty, Number(e.target.value)));
+                    setQcForm({ ...qcForm, acceptedQty: a, rejectedQty: qcForm.producedQty - a });
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border font-mono bg-transparent"
+                  style={{ borderColor: "var(--border)" }}
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1 text-red-600">{t("مرفوضة / هدر", "Rejetée")}</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={qcForm.producedQty}
+                  value={qcForm.rejectedQty}
+                  onChange={(e) => {
+                    const r = Math.max(0, Math.min(qcForm.producedQty, Number(e.target.value)));
+                    setQcForm({ ...qcForm, rejectedQty: r, acceptedQty: qcForm.producedQty - r });
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border font-mono bg-transparent"
+                  style={{ borderColor: "var(--border)" }}
+                />
               </div>
             </div>
-          );
-        })}
-      </div>
+            <div>
+              <label className="block font-semibold mb-1">{t("تكلفة اليد العاملة المباشرة (د.ج)", "Main d'œuvre directe (DZD)")}</label>
+              <input type="number" min={0} value={qcForm.directLaborCost} onChange={(e) => setQcForm({ ...qcForm, directLaborCost: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl border font-mono bg-transparent" style={{ borderColor: "var(--border)" }} />
+            </div>
+            {qcForm.rejectedQty > 0 && (
+              <div>
+                <label className="block font-semibold mb-1 text-red-600">{t("سبب الرفض / التلف", "Motif de rebut")}</label>
+                <input required placeholder={t("مثال: عيب في التطريز أو القص", "Ex: Défaut couture/broderie")} value={qcForm.scrapReason} onChange={(e) => setQcForm({ ...qcForm, scrapReason: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-red-500/35 bg-transparent" />
+              </div>
+            )}
+            <div>
+              <label className="block font-semibold mb-1">{t("ملاحظات مراقبة الجودة", "Notes QC")}</label>
+              <textarea rows={2} value={qcForm.qcNotes} onChange={(e) => setQcForm({ ...qcForm, qcNotes: e.target.value })} className="w-full px-3 py-2 rounded-xl border bg-transparent" style={{ borderColor: "var(--border)" }} />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setQcModal(null)} className="px-4 py-2 rounded-xl border" style={{ borderColor: "var(--border)" }}>{t("إلغاء", "Annuler")}</button>
+              <button type="submit" className="px-5 py-2 rounded-xl text-white font-bold" style={{ backgroundColor: "var(--accent)" }}>
+                {t("تأكيد وإدخال القطع الجاهزة", "Valider QC & Entrer en stock")}
+              </button>
+            </div>
+          </form>
+        )}
+      </AtelierModal>
     </div>
   );
 }
 
 export function FinishedProductsView({
   filteredFinished,
+  state,
   lang,
   t,
   onAddToPos,
 }: {
   filteredFinished: any[];
+  state?: any;
   lang: Language;
   t: (ar: string, fr: string) => string;
   onAddToPos: (fp: any) => void;
 }) {
   const isAr = lang === "ar";
+  const [colorFilter, setColorFilter] = useState("ALL");
+  const [sizeFilter, setSizeFilter] = useState("ALL");
+  const [stockFilter, setStockFilter] = useState<"ALL" | "IN_STOCK" | "LOW" | "OUT">("ALL");
+
+  const uniqueColors = useMemo(
+    () => Array.from(new Set(filteredFinished.map((f) => f.color).filter(Boolean))) as string[],
+    [filteredFinished]
+  );
+  const uniqueSizes = useMemo(
+    () => Array.from(new Set(filteredFinished.map((f) => f.size).filter(Boolean))) as string[],
+    [filteredFinished]
+  );
+
+  const visible = useMemo(() => {
+    return filteredFinished.filter((fp) => {
+      if (colorFilter !== "ALL" && fp.color !== colorFilter) return false;
+      if (sizeFilter !== "ALL" && fp.size !== sizeFilter) return false;
+      if (stockFilter === "IN_STOCK" && fp.stock <= 0) return false;
+      if (stockFilter === "LOW" && !(fp.stock > 0 && fp.stock <= (fp.reorderLevel ?? 2))) return false;
+      if (stockFilter === "OUT" && fp.stock > 0) return false;
+      return true;
+    });
+  }, [filteredFinished, colorFilter, sizeFilter, stockFilter]);
+
+  const handlePrintLabels = (items: any[]) => {
+    openPrintableBarcodeLabels({
+      houseName: state?.workshop?.nameAr || state?.workshop?.name || "AFAF EL ASSLI",
+      widthMm: state?.workshop?.barcodeWidthMm || 50,
+      heightMm: state?.workshop?.barcodeHeightMm || 30,
+      labels: items.map((fp) => ({
+        title: isAr ? fp.nameAr : fp.nameFr,
+        sku: fp.code,
+        barcode: fp.barcode || fp.code,
+        meta: `${fp.color} / ${fp.size}`,
+        price: formatDZD(fp.price, lang),
+      })),
+    });
+  };
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-      {filteredFinished.map((fp) => {
-        const marginPct = fp.price > 0 ? Math.round(((fp.price - fp.cost) / fp.price) * 100) : 0;
-        return (
-          <div key={fp.id} className="rounded-2xl border border-[#C8A45D]/25 overflow-hidden flex flex-col">
-            <div className="h-44 bg-[#0F0F12] relative">
-              <img src={fp.image || "/assets/abaya_black.webp"} alt={fp.nameFr} className="w-full h-full object-cover" />
-              <span className="absolute top-3 start-3 px-2.5 py-1 rounded-full text-[11px] font-mono bg-black/75 text-[#E5C882]">{fp.code}</span>
-              <span className="absolute top-3 end-3 px-2.5 py-1 rounded-full text-[11px] font-mono bg-emerald-950/90 text-emerald-300">
-                {fp.stock} {t("في المخزون", "en stock")}
-              </span>
-            </div>
-            <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
-              <div>
-                <h3 className="text-sm font-bold">{isAr ? fp.nameAr : fp.nameFr}</h3>
-                <p className="text-xs opacity-70">{t("المقاس", "Taille")} {fp.size} • {fp.color}</p>
+    <div className="space-y-4">
+      <div
+        className="rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-2.5 text-xs"
+        style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}
+      >
+        <div className="flex flex-wrap gap-2">
+          <select value={colorFilter} onChange={(e) => setColorFilter(e.target.value)} className="px-3 py-2 rounded-xl border bg-transparent" style={{ borderColor: "var(--border)" }}>
+            <option value="ALL">{t("كل الألوان", "Toutes couleurs")}</option>
+            {uniqueColors.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+          <select value={sizeFilter} onChange={(e) => setSizeFilter(e.target.value)} className="px-3 py-2 rounded-xl border bg-transparent" style={{ borderColor: "var(--border)" }}>
+            <option value="ALL">{t("كل المقاسات", "Toutes tailles")}</option>
+            {uniqueSizes.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+          <select value={stockFilter} onChange={(e) => setStockFilter(e.target.value as any)} className="px-3 py-2 rounded-xl border bg-transparent" style={{ borderColor: "var(--border)" }}>
+            <option value="ALL">{t("كل الحالات", "Tous statuts")}</option>
+            <option value="IN_STOCK">{t("متوفر", "En stock")}</option>
+            <option value="LOW">{t("منخفض", "Stock bas")}</option>
+            <option value="OUT">{t("نفد", "Rupture")}</option>
+          </select>
+        </div>
+        {visible.length > 0 && (
+          <button
+            type="button"
+            onClick={() => handlePrintLabels(visible)}
+            className="min-h-[38px] px-3.5 rounded-xl border font-semibold flex items-center gap-1.5"
+            style={{ borderColor: "var(--border)" }}
+          >
+            <LucideIcon name="Barcode" size={14} />
+            <span>{t(`طباعة ملصقات (${visible.length})`, `Imprimer étiquettes (${visible.length})`)}</span>
+          </button>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+        {visible.map((fp) => {
+          const marginPct = fp.price > 0 ? Math.round(((fp.price - fp.cost) / fp.price) * 100) : 0;
+          return (
+            <div key={fp.id} className="rounded-2xl border overflow-hidden flex flex-col" style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}>
+              <div className="h-44 bg-[#121110] relative">
+                <img src={fp.image || "/assets/abaya_black.webp"} alt={fp.nameFr} className="w-full h-full object-cover" />
+                <span className="absolute top-3 start-3 px-2.5 py-1 rounded-full text-[11px] font-mono bg-black/75 text-[#E5C882]">{fp.code}</span>
+                <span className={`absolute top-3 end-3 px-2.5 py-1 rounded-full text-[11px] font-mono ${fp.stock <= 0 ? "bg-red-900/90 text-red-200" : fp.stock <= (fp.reorderLevel ?? 2) ? "bg-amber-900/90 text-amber-200" : "bg-emerald-950/90 text-emerald-300"}`}>
+                  {fp.stock} {t("في المخزون", "en stock")}
+                </span>
               </div>
-              <div className="flex items-center justify-between pt-2 border-t border-[#C8A45D]/15">
-                <div>
-                  <div className="text-sm font-mono font-bold text-[#9E772F]">{formatDZD(fp.price, lang)}</div>
-                  <div className="text-[11px] opacity-70">{t("التكلفة:", "Coût:")} {formatDZD(fp.cost, lang)} ({marginPct}%)</div>
+              <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
+                <div className="space-y-1">
+                  <h3 className="text-sm font-bold">{isAr ? fp.nameAr : fp.nameFr}</h3>
+                  <p className="text-xs flex items-center gap-1.5" style={{ color: "var(--text-secondary)" }}>
+                    {fp.colorHex && <span className="w-3 h-3 rounded-full border border-black/15" style={{ backgroundColor: fp.colorHex }} />}
+                    <span>{t("المقاس", "Taille")} {fp.size} • {fp.color}</span>
+                  </p>
+                  <div className="pt-1 text-[#141210] dark:text-[#F6F2EB] opacity-85">
+                    <BarcodeSvg value={fp.barcode || fp.code} height={22} />
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  disabled={fp.stock <= 0}
-                  onClick={() => onAddToPos(fp)}
-                  className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#9E772F] text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-40"
-                >
-                  <LucideIcon name="ShoppingCart" size={14} />
-                  <span>{t("إلى POS", "Au POS")}</span>
-                </button>
+                <div className="flex items-center justify-between gap-2 pt-2 border-t" style={{ borderColor: "var(--border-subtle)" }}>
+                  <div>
+                    <div className="text-sm font-mono font-bold tabular-nums" style={{ color: "var(--accent)" }}>{formatDZD(fp.price, lang)}</div>
+                    <div className="text-[11px] opacity-70">{t("التكلفة:", "Coût:")} {formatDZD(fp.cost, lang)} ({marginPct}%)</div>
+                  </div>
+                  <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handlePrintLabels([fp])}
+                      aria-label={t("طباعة باركود", "Imprimer code-barres")}
+                      className="min-w-[38px] min-h-[38px] rounded-xl border flex items-center justify-center"
+                      style={{ borderColor: "var(--border)" }}
+                    >
+                      <LucideIcon name="Printer" size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={fp.stock <= 0}
+                      onClick={() => onAddToPos(fp)}
+                      className="min-h-[38px] px-3 rounded-xl text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-40"
+                      style={{ backgroundColor: "var(--accent)" }}
+                    >
+                      <LucideIcon name="ShoppingCart" size={14} />
+                      <span>POS</span>
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
-          </div>
-        );
-      })}
+          );
+        })}
+      </div>
     </div>
   );
 }
