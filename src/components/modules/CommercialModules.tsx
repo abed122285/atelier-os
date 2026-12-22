@@ -1,6 +1,18 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { AuthUserSession, formatDZD, Language } from "@/context/AtelierStoreContext";
 import { LucideIcon } from "@/components/icons/LucideIcons";
 
@@ -9,6 +21,41 @@ interface CommercialSharedProps {
   kpis: any;
   lang: Language;
   t: (ar: string, fr: string) => string;
+}
+
+const WINE_CHART_PALETTE = [
+  "#64283E",
+  "#B18B56",
+  "#382B29",
+  "#C5B2A7",
+  "#8F3C59",
+  "#E4D0AE",
+];
+
+function getStatusPill(status: string, t: (ar: string, fr: string) => string) {
+  const s = (status || "").toUpperCase();
+  if (s === "PAID") {
+    return {
+      style: { backgroundColor: "var(--v14-positive-soft)", color: "var(--v14-positive)" },
+      label: t("مدفوعة", "Payée"),
+    };
+  }
+  if (s === "PARTIALLY_PAID" || s === "PARTIAL") {
+    return {
+      style: { backgroundColor: "var(--v14-warning-soft)", color: "var(--warning)" },
+      label: t("جزئية", "Partielle"),
+    };
+  }
+  if (s === "CANCELLED" || s === "OVERDUE" || s === "UNPAID") {
+    return {
+      style: { backgroundColor: "var(--v14-alert-soft)", color: "var(--v14-alert)" },
+      label: s === "CANCELLED" ? t("ملغاة", "Annulée") : s === "OVERDUE" ? t("متأخرة", "En retard") : t("غير مدفوعة", "Impayée"),
+    };
+  }
+  return {
+    style: { backgroundColor: "var(--v14-pill-bg)", color: "var(--v14-ink-muted)" },
+    label: status,
+  };
 }
 
 export function InvoicesView({
@@ -30,93 +77,124 @@ export function InvoicesView({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-2xl border border-[#C8A45D]/25 overflow-x-auto">
-        <table className="w-full text-xs">
-          <thead className="border-b border-[#C8A45D]/20">
-            <tr>
-              <th className="p-3 text-start">{t("رقم الفاتورة", "Facture")}</th>
-              <th className="p-3 text-start">{t("الزبونة", "Client")}</th>
-              <th className="p-3 text-start">{t("التاريخ", "Date")}</th>
-              <th className="p-3 text-start">{t("الإجمالي", "Total")}</th>
-              <th className="p-3 text-start">{t("المدفوع", "Payé")}</th>
-              <th className="p-3 text-start">{t("الحالة", "Statut")}</th>
-              <th className="p-3 text-end">{t("طباعة", "Impression")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {state.invoices.map((inv: any) => {
-              const cust = state.customers.find((c: any) => c.id === inv.customerId);
-              return (
-                <tr key={inv.id} className="border-t border-[#C8A45D]/10">
-                  <td className="p-3 font-mono font-bold text-[#9E772F]">{inv.id}</td>
-                  <td className="p-3 font-semibold">{cust?.name || inv.customerId}</td>
-                  <td className="p-3 font-mono">{inv.date}</td>
-                  <td className="p-3 font-mono font-bold">{formatDZD(inv.total, lang)}</td>
-                  <td className="p-3 font-mono">{formatDZD(inv.paid, lang)}</td>
-                  <td className="p-3">
-                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${inv.status === "PAID" ? "bg-emerald-500/15 text-emerald-700" : "bg-amber-500/15 text-amber-700"}`}>
-                      {inv.status}
-                    </span>
-                  </td>
-                  <td className="p-3 text-end">
-                    <button type="button" onClick={() => setPreviewInvoiceId(inv.id)} className="px-3 py-1.5 rounded-xl border border-[#C8A45D]/40 inline-flex items-center gap-1.5">
-                      <LucideIcon name="Printer" size={14} />
-                      <span>{t("معاينة / PDF", "Aperçu / PDF")}</span>
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      <div className="rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] shadow-[var(--v14-shadow)] overflow-x-auto">
+        {state.invoices.length === 0 ? (
+          <div className="p-10 text-center text-xs text-[var(--v14-ink-muted)] space-y-2">
+            <LucideIcon name="FileText" size={26} className="mx-auto opacity-45" />
+            <p>{t("لا توجد فواتير مسجلة بعد.", "Aucune facture enregistrée.")}</p>
+          </div>
+        ) : (
+          <table className="w-full text-xs">
+            <thead className="border-b border-[var(--v14-border)] text-[var(--v14-ink-muted)]">
+              <tr>
+                <th className="p-3.5 text-start font-semibold">{t("رقم الفاتورة", "Facture")}</th>
+                <th className="p-3.5 text-start font-semibold">{t("الزبونة", "Client")}</th>
+                <th className="p-3.5 text-start font-semibold">{t("التاريخ", "Date")}</th>
+                <th className="p-3.5 text-start font-semibold">{t("الإجمالي", "Total")}</th>
+                <th className="p-3.5 text-start font-semibold">{t("المدفوع", "Payé")}</th>
+                <th className="p-3.5 text-start font-semibold">{t("الحالة", "Statut")}</th>
+                <th className="p-3.5 text-end font-semibold">{t("طباعة", "Impression")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {state.invoices.map((inv: any) => {
+                const cust = state.customers.find((c: any) => c.id === inv.customerId);
+                const pill = getStatusPill(inv.status, t);
+                return (
+                  <tr key={inv.id} className="border-t border-[var(--v14-border-subtle)] hover:bg-[var(--v14-pill-bg)]/50 transition-colors">
+                    <td className="p-3.5 font-mono font-semibold text-[var(--accent)] whitespace-nowrap">
+                      {inv.invoiceNumber || inv.id}
+                    </td>
+                    <td className="p-3.5 font-semibold text-[var(--color-text)]">{cust?.name || inv.customerId}</td>
+                    <td className="p-3.5 font-mono text-[var(--v14-ink-muted)] tabular-nums">{inv.date}</td>
+                    <td className="p-3.5 font-mono font-bold tabular-nums">{formatDZD(inv.total, lang)}</td>
+                    <td className="p-3.5 font-mono tabular-nums text-[var(--v14-ink-muted)]">{formatDZD(inv.paid, lang)}</td>
+                    <td className="p-3.5">
+                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap" style={pill.style}>
+                        {pill.label}
+                      </span>
+                    </td>
+                    <td className="p-3.5 text-end">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewInvoiceId(inv.id)}
+                        className="px-3 py-1.5 rounded-xl bg-[#E4D0AE] hover:bg-[#d8c199] text-[#382B29] inline-flex items-center gap-1.5 font-semibold transition-colors"
+                      >
+                        <LucideIcon name="Printer" size={14} />
+                        <span>{t("معاينة / PDF", "Aperçu / PDF")}</span>
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
       </div>
 
       {previewInv && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <div className={`bg-white text-[#141416] rounded-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto ${printFormat === "thermal" ? "w-full max-w-xs" : "w-full max-w-2xl"}`}>
-            <div className="flex items-center justify-between border-b pb-3">
-              <div>
-                <div className="font-bold text-sm">{state.workshop.name}</div>
-                <div className="text-xs opacity-70">{state.workshop.address} • {state.workshop.taxId}</div>
+        <div className="fixed inset-0 z-50 bg-[#1B0F14]/70 flex items-center justify-center p-4">
+          <div className={`bg-[#FFFDFB] text-[#382B29] rounded-2xl overflow-hidden shadow-2xl max-h-[90vh] overflow-y-auto ${printFormat === "thermal" ? "w-full max-w-xs" : "w-full max-w-2xl"}`}>
+            <div className="bg-[#64283E] text-[#F4EEE7] px-6 py-4 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <img src="/assets/logo_af_crest.webp" alt="AFAF EL ASLI" className="w-10 h-10 object-contain shrink-0" />
+                <div className="min-w-0">
+                  <div className="font-display text-base font-semibold tracking-wider truncate">{state.workshop.name}</div>
+                  <div className="text-[11px] text-[#E4D0AE] truncate">{state.workshop.address} • {state.workshop.taxId}</div>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <button type="button" onClick={() => setPrintFormat(printFormat === "a4" ? "thermal" : "a4")} className="px-2.5 py-1 rounded-lg border text-xs">
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setPrintFormat(printFormat === "a4" ? "thermal" : "a4")}
+                  className="px-2.5 py-1 rounded-lg bg-[#4E1F30] border border-[#E4D0AE]/30 text-[#F4EEE7] text-xs font-mono"
+                >
                   {printFormat === "a4" ? "80mm" : "A4"}
                 </button>
-                <button type="button" onClick={() => window.print()} className="px-3 py-1 rounded-lg bg-[#9E772F] text-white text-xs font-bold">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="px-3 py-1 rounded-lg bg-[#E4D0AE] text-[#382B29] text-xs font-bold"
+                >
                   {t("طباعة", "Imprimer")}
                 </button>
-                <button type="button" onClick={() => setPreviewInvoiceId(null)} className="p-1">
+                <button type="button" onClick={() => setPreviewInvoiceId(null)} className="p-1 text-[#E4D0AE]" aria-label="Close">
                   <LucideIcon name="X" size={18} />
                 </button>
               </div>
             </div>
-            <div className="flex justify-between text-xs font-mono">
-              <span>{previewInv.id}</span>
-              <span>{previewInv.date}</span>
-            </div>
-            <table className="w-full text-xs border-t border-b">
-              <thead>
-                <tr className="border-b">
-                  <th className="py-2 text-start">{t("المنتج", "Article")}</th>
-                  <th className="py-2 text-center">{t("الكمية", "Qté")}</th>
-                  <th className="py-2 text-end">{t("السعر", "Prix")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(previewInv.items || []).map((it: any, idx: number) => (
-                  <tr key={idx} className="border-t">
-                    <td className="py-2">{isAr ? it.nameAr : it.nameFr} ({it.size})</td>
-                    <td className="py-2 text-center font-mono">{it.qty}</td>
-                    <td className="py-2 text-end font-mono">{formatDZD(it.unitPrice * it.qty, lang)}</td>
+
+            <div className="p-6 space-y-4">
+              <div className="flex justify-between text-xs font-mono text-[#6B5A56]">
+                <span className="font-semibold text-[#64283E]">{previewInv.invoiceNumber || previewInv.id}</span>
+                <span className="tabular-nums">{previewInv.date}</span>
+              </div>
+              <table className="w-full text-xs border-t border-b border-[#C5B2A7]/50">
+                <thead>
+                  <tr className="border-b border-[#C5B2A7]/40 text-[#6B5A56]">
+                    <th className="py-2.5 text-start font-semibold">{t("المنتج", "Article")}</th>
+                    <th className="py-2.5 text-center font-semibold">{t("الكمية", "Qté")}</th>
+                    <th className="py-2.5 text-end font-semibold">{t("السعر", "Prix")}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-            <div className="space-y-1 text-xs font-mono text-end">
-              <div>{t("الإجمالي:", "Total:")} <strong>{formatDZD(previewInv.total, lang)}</strong></div>
-              <div>{t("المدفوع:", "Payé:")} {formatDZD(previewInv.paid, lang)}</div>
-              <div>{t("المتبقي:", "Reste:")} {formatDZD(Math.max(0, previewInv.total - previewInv.paid), lang)}</div>
+                </thead>
+                <tbody>
+                  {(previewInv.items || []).map((it: any, idx: number) => (
+                    <tr key={idx} className="border-t border-[#C5B2A7]/25">
+                      <td className="py-2.5">{isAr ? it.nameAr : it.nameFr} ({it.size})</td>
+                      <td className="py-2.5 text-center font-mono tabular-nums">{it.qty}</td>
+                      <td className="py-2.5 text-end font-mono tabular-nums">{formatDZD(it.unitPrice * it.qty, lang)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="space-y-1 text-xs font-mono text-end tabular-nums">
+                <div>{t("الإجمالي:", "Total:")} <strong className="text-[#64283E]">{formatDZD(previewInv.total, lang)}</strong></div>
+                <div className="text-[#6B5A56]">{t("المدفوع:", "Payé:")} {formatDZD(previewInv.paid, lang)}</div>
+                <div className="text-[#991B1B]">{t("المتبقي:", "Reste:")} {formatDZD(Math.max(0, previewInv.total - previewInv.paid), lang)}</div>
+              </div>
+              <div className="pt-3 border-t border-[#C5B2A7]/35 text-center text-[11px] text-[#6B5A56]">
+                {isAr ? state.workshop.invoiceFooterAr : state.workshop.invoiceFooterFr}
+              </div>
             </div>
           </div>
         </div>
@@ -138,54 +216,72 @@ export function PaymentsView({
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {state.invoices.map((inv: any) => {
-          const remaining = Math.max(0, inv.total - inv.paid);
-          const cust = state.customers.find((c: any) => c.id === inv.customerId);
-          return (
-            <div key={inv.id} className="p-5 rounded-2xl border border-[#C8A45D]/25 space-y-3">
-              <div className="flex justify-between items-start">
-                <div>
-                  <div className="text-xs font-mono font-bold text-[#9E772F]">{inv.id}</div>
-                  <div className="text-sm font-bold">{cust?.name || inv.customerId}</div>
-                </div>
-                <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${remaining === 0 ? "bg-emerald-500/15 text-emerald-700" : "bg-amber-500/15 text-amber-700"}`}>
-                  {remaining === 0 ? t("مدفوعة بالكامل", "Soldée") : `${t("متبقي", "Reste")} ${formatDZD(remaining, lang)}`}
-                </span>
-              </div>
-              <div className="flex justify-between text-xs font-mono opacity-80">
-                <span>{t("الإجمالي:", "Total:")} {formatDZD(inv.total, lang)}</span>
-                <span>{t("المدفوع:", "Payé:")} {formatDZD(inv.paid, lang)}</span>
-              </div>
-              {remaining > 0 && (
-                <div className="flex flex-wrap gap-2 pt-2 border-t border-[#C8A45D]/15 text-xs">
-                  <input
-                    type="number"
-                    min={1}
-                    max={remaining}
-                    value={payAmount[inv.id] ?? remaining}
-                    onChange={(e) => setPayAmount({ ...payAmount, [inv.id]: Number(e.target.value) })}
-                    className="w-28 px-2.5 py-2 rounded-xl border border-[#C8A45D]/30 bg-transparent font-mono"
-                  />
-                  <select value={methods[inv.id] || "CASH"} onChange={(e) => setMethods((m) => ({ ...m, [inv.id]: e.target.value }))} className="px-2.5 py-2 rounded-xl border border-[#C8A45D]/30 bg-transparent">
-                    <option value="CASH">CASH</option>
-                    <option value="CIB">CIB</option>
-                    <option value="BARIDIMOB">BaridiMob</option>
-                    <option value="BANK_TRANSFER">Virement</option>
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => recordInvoicePayment(inv.id, payAmount[inv.id] ?? remaining, methods[inv.id] || "CASH")}
-                    className="flex-1 py-2 px-3 rounded-xl bg-[#9E772F] text-white font-bold"
+      {state.invoices.length === 0 ? (
+        <div className="rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] p-10 text-center text-xs text-[var(--v14-ink-muted)] space-y-2">
+          <LucideIcon name="Wallet" size={26} className="mx-auto opacity-45" />
+          <p>{t("لا توجد فواتير لمتابعة مدفوعاتها بعد.", "Aucune facture à encaisser.")}</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {state.invoices.map((inv: any) => {
+            const remaining = Math.max(0, inv.total - inv.paid);
+            const cust = state.customers.find((c: any) => c.id === inv.customerId);
+            return (
+              <div key={inv.id} className="p-5 rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] shadow-[var(--v14-shadow)] space-y-3">
+                <div className="flex justify-between items-start gap-2">
+                  <div>
+                    <div className="text-xs font-mono font-semibold text-[var(--accent)]">{inv.invoiceNumber || inv.id}</div>
+                    <div className="text-sm font-bold text-[var(--color-text)]">{cust?.name || inv.customerId}</div>
+                  </div>
+                  <span
+                    className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap"
+                    style={
+                      remaining === 0
+                        ? { backgroundColor: "var(--v14-positive-soft)", color: "var(--v14-positive)" }
+                        : { backgroundColor: "var(--v14-warning-soft)", color: "var(--warning)" }
+                    }
                   >
-                    {t("تسجيل دفعة", "Encaisser")}
-                  </button>
+                    {remaining === 0 ? t("مدفوعة بالكامل", "Soldée") : `${t("متبقي", "Reste")} ${formatDZD(remaining, lang)}`}
+                  </span>
                 </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
+                <div className="flex justify-between text-xs font-mono tabular-nums text-[var(--v14-ink-muted)]">
+                  <span>{t("الإجمالي:", "Total:")} {formatDZD(inv.total, lang)}</span>
+                  <span>{t("المدفوع:", "Payé:")} {formatDZD(inv.paid, lang)}</span>
+                </div>
+                {remaining > 0 && (
+                  <div className="flex flex-wrap gap-2 pt-3 border-t border-[var(--v14-border-subtle)] text-xs">
+                    <input
+                      type="number"
+                      min={1}
+                      max={remaining}
+                      value={payAmount[inv.id] ?? remaining}
+                      onChange={(e) => setPayAmount({ ...payAmount, [inv.id]: Number(e.target.value) })}
+                      className="w-28 px-2.5 py-2 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)] text-[var(--color-text)] font-mono tabular-nums"
+                    />
+                    <select
+                      value={methods[inv.id] || "CASH"}
+                      onChange={(e) => setMethods((m) => ({ ...m, [inv.id]: e.target.value }))}
+                      className="px-2.5 py-2 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)] text-[var(--color-text)]"
+                    >
+                      <option value="CASH">CASH</option>
+                      <option value="CIB">CIB</option>
+                      <option value="BARIDIMOB">BaridiMob</option>
+                      <option value="BANK_TRANSFER">Virement</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => recordInvoicePayment(inv.id, payAmount[inv.id] ?? remaining, methods[inv.id] || "CASH")}
+                      className="flex-1 min-h-[38px] py-2 px-3 rounded-xl bg-[#64283E] hover:bg-[#4E1F30] text-[#F4EEE7] font-bold transition-colors"
+                    >
+                      {t("تسجيل دفعة", "Encaisser")}
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -211,40 +307,53 @@ export function CustomersView({
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-between items-center">
-        <div className="text-xs opacity-75">{t(`الزبائن ودفتر القياسات: ${state.customers.length}`, `Clients & carnet de mesures: ${state.customers.length}`)}</div>
-        <button type="button" onClick={() => setShowAdd((v) => !v)} className="min-h-[40px] px-4 py-2 rounded-xl bg-[#9E772F] text-white text-xs font-semibold flex items-center gap-1.5">
+      <div className="flex justify-between items-center gap-3">
+        <div className="text-xs text-[var(--v14-ink-muted)]">
+          {t(`الزبائن ودفتر القياسات: ${state.customers.length}`, `Clients & carnet de mesures: ${state.customers.length}`)}
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowAdd((v) => !v)}
+          className="min-h-[40px] px-4 py-2 rounded-xl bg-[#64283E] hover:bg-[#4E1F30] text-[#F4EEE7] text-xs font-semibold flex items-center gap-1.5 transition-colors"
+        >
           <LucideIcon name="Plus" size={15} />
           <span>{t("إضافة زبونة جديدة", "Nouvelle Cliente")}</span>
         </button>
       </div>
 
       {showAdd && (
-        <form onSubmit={handleSave} className="p-4 rounded-2xl border border-[#C8A45D]/35 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-          <input required placeholder={t("الاسم الكامل *", "Nom complet *")} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="px-3 py-2 rounded-xl border border-[#C8A45D]/30 bg-transparent" />
-          <input placeholder={t("الهاتف", "Téléphone")} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className="px-3 py-2 rounded-xl border border-[#C8A45D]/30 bg-transparent font-mono" />
-          <input placeholder={t("المدينة / الولاية", "Ville / Wilaya")} value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} className="px-3 py-2 rounded-xl border border-[#C8A45D]/30 bg-transparent" />
-          <input placeholder={t("القياسات (الصدر، الخصر، الطول...)", "Mesures (Poitrine, Taille, Longueur...)")} value={form.measurements} onChange={(e) => setForm({ ...form, measurements: e.target.value })} className="px-3 py-2 rounded-xl border border-[#C8A45D]/30 bg-transparent" />
-          <button type="submit" className="sm:col-span-2 py-2 rounded-xl bg-[#9E772F] text-white font-bold">{t("حفظ بطاقة الزبونة", "Enregistrer la cliente")}</button>
+        <form onSubmit={handleSave} className="p-5 rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] shadow-[var(--v14-shadow)] grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <input required placeholder={t("الاسم الكامل *", "Nom complet *")} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="px-3 py-2.5 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)] text-[var(--color-text)]" />
+          <input placeholder={t("الهاتف", "Téléphone")} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className="px-3 py-2.5 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)] text-[var(--color-text)] font-mono" />
+          <input placeholder={t("المدينة / الولاية", "Ville / Wilaya")} value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} className="px-3 py-2.5 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)] text-[var(--color-text)]" />
+          <input placeholder={t("القياسات (الصدر، الخصر، الطول...)", "Mesures (Poitrine, Taille, Longueur...)")} value={form.measurements} onChange={(e) => setForm({ ...form, measurements: e.target.value })} className="px-3 py-2.5 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)] text-[var(--color-text)]" />
+          <button type="submit" className="sm:col-span-2 min-h-[40px] py-2 rounded-xl bg-[#64283E] hover:bg-[#4E1F30] text-[#F4EEE7] font-bold transition-colors">
+            {t("حفظ بطاقة الزبونة", "Enregistrer la cliente")}
+          </button>
         </form>
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {state.customers.map((c: any) => (
-          <div key={c.id} className="p-5 rounded-2xl border border-[#C8A45D]/25 space-y-2.5">
-            <div className="flex justify-between items-start">
+          <div key={c.id} className="p-5 rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] shadow-[var(--v14-shadow)] space-y-3">
+            <div className="flex justify-between items-start gap-2">
               <div>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#C8A45D]/20 text-[#9E772F]">{c.tier}</span>
-                <h3 className="text-sm font-bold mt-1">{c.name}</h3>
-                <p className="text-xs opacity-75">{c.city} • <span className="font-mono">{c.phone}</span></p>
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-[#E4D0AE] text-[#382B29]">
+                  {c.tier}
+                </span>
+                <h3 className="text-sm font-bold mt-1.5 text-[var(--color-text)]">{c.name}</h3>
+                <p className="text-xs text-[var(--v14-ink-muted)]">
+                  {c.city} • <span className="font-mono">{c.phone}</span>
+                </p>
               </div>
               <div className="text-end text-xs">
-                <div className="opacity-70">{t("إجمالي المشتريات", "Total achats")}</div>
-                <div className="font-mono font-bold text-[#9E772F]">{formatDZD(c.totalSpent, lang)}</div>
+                <div className="text-[var(--v14-ink-muted)]">{t("إجمالي المشتريات", "Total achats")}</div>
+                <div className="font-mono font-bold text-[var(--accent)] tabular-nums">{formatDZD(c.totalSpent, lang)}</div>
               </div>
             </div>
-            <div className="p-2.5 rounded-xl bg-[#C8A45D]/10 text-xs">
-              <strong>{t("دفتر القياسات:", "Mesures:")}</strong> {c.measurements || t("غير مسجّلة بعد", "Non renseignées")}
+            <div className="p-3 rounded-xl bg-[var(--v14-pill-bg)] text-xs text-[var(--color-text)]">
+              <strong className="text-[var(--accent)]">{t("دفتر القياسات:", "Mesures:")}</strong>{" "}
+              {c.measurements || t("غير مسجّلة بعد", "Non renseignées")}
             </div>
           </div>
         ))}
@@ -278,52 +387,62 @@ export function FinanceView({
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="p-4 rounded-2xl border border-[#C8A45D]/25">
-          <div className="text-xs opacity-70">{t("التحصيلات النقدية", "Encaissements")}</div>
-          <div className="text-lg font-mono font-bold text-emerald-600">{formatDZD(kpis.totalCollected, lang)}</div>
+        <div className="p-5 rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] shadow-[var(--v14-shadow)]">
+          <div className="text-xs text-[var(--v14-ink-muted)]">{t("التحصيلات النقدية", "Encaissements")}</div>
+          <div className="text-xl font-mono font-bold tabular-nums mt-1" style={{ color: "var(--v14-positive)" }}>
+            {formatDZD(kpis.totalCollected, lang)}
+          </div>
         </div>
-        <div className="p-4 rounded-2xl border border-[#C8A45D]/25">
-          <div className="text-xs opacity-70">{t("إجمالي المصاريف", "Total Charges")}</div>
-          <div className="text-lg font-mono font-bold text-rose-600">{formatDZD(kpis.totalExpenses, lang)}</div>
+        <div className="p-5 rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] shadow-[var(--v14-shadow)]">
+          <div className="text-xs text-[var(--v14-ink-muted)]">{t("إجمالي المصاريف", "Total Charges")}</div>
+          <div className="text-xl font-mono font-bold tabular-nums mt-1" style={{ color: "var(--v14-alert)" }}>
+            {formatDZD(kpis.totalExpenses, lang)}
+          </div>
         </div>
-        <div className="p-4 rounded-2xl border border-[#C8A45D]/25">
-          <div className="text-xs opacity-70">{t("الصافي", "Solde Net")}</div>
-          <div className="text-lg font-mono font-bold text-[#9E772F]">{formatDZD(kpis.netProfit, lang)}</div>
+        <div className="p-5 rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] shadow-[var(--v14-shadow)]">
+          <div className="text-xs text-[var(--v14-ink-muted)]">{t("الصافي", "Solde Net")}</div>
+          <div className="text-xl font-mono font-bold tabular-nums mt-1 text-[var(--accent)]">
+            {formatDZD(kpis.netProfit, lang)}
+          </div>
         </div>
       </div>
 
-      <form onSubmit={handleAdd} className="p-4 rounded-2xl border border-[#C8A45D]/35 grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
-        <input required placeholder={t("بيان المصروف *", "Libellé charge *")} value={labelAr} onChange={(e) => setLabelAr(e.target.value)} className="px-3 py-2 rounded-xl border border-[#C8A45D]/30 bg-transparent" />
-        <input placeholder={t("الفئة", "Catégorie")} value={category} onChange={(e) => setCategory(e.target.value)} className="px-3 py-2 rounded-xl border border-[#C8A45D]/30 bg-transparent" />
-        <input type="number" min={1} value={amount} onChange={(e) => setAmount(Number(e.target.value))} className="px-3 py-2 rounded-xl border border-[#C8A45D]/30 bg-transparent font-mono" />
+      <form onSubmit={handleAdd} className="p-4 rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] shadow-[var(--v14-shadow)] grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+        <input required placeholder={t("بيان المصروف *", "Libellé charge *")} value={labelAr} onChange={(e) => setLabelAr(e.target.value)} className="px-3 py-2.5 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)] text-[var(--color-text)]" />
+        <input placeholder={t("الفئة", "Catégorie")} value={category} onChange={(e) => setCategory(e.target.value)} className="px-3 py-2.5 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)] text-[var(--color-text)]" />
+        <input type="number" min={1} value={amount} onChange={(e) => setAmount(Number(e.target.value))} className="px-3 py-2.5 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)] text-[var(--color-text)] font-mono tabular-nums" />
         <div className="flex gap-2">
-          <select value={method} onChange={(e) => setMethod(e.target.value)} className="px-2 py-2 rounded-xl border border-[#C8A45D]/30 bg-transparent">
+          <select value={method} onChange={(e) => setMethod(e.target.value)} className="px-2 py-2 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)] text-[var(--color-text)]">
             <option value="CASH">CASH</option>
             <option value="BANK_TRANSFER">BANK</option>
           </select>
-          <button type="submit" className="flex-1 py-2 rounded-xl bg-[#9E772F] text-white font-bold">{t("تسجيل", "Ajouter")}</button>
+          <button type="submit" className="flex-1 min-h-[40px] py-2 rounded-xl bg-[#64283E] hover:bg-[#4E1F30] text-[#F4EEE7] font-bold transition-colors">
+            {t("تسجيل", "Ajouter")}
+          </button>
         </div>
       </form>
 
-      <div className="rounded-2xl border border-[#C8A45D]/25 overflow-x-auto">
+      <div className="rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] shadow-[var(--v14-shadow)] overflow-x-auto">
         <table className="w-full text-xs">
-          <thead className="border-b border-[#C8A45D]/20">
+          <thead className="border-b border-[var(--v14-border)] text-[var(--v14-ink-muted)]">
             <tr>
-              <th className="p-3 text-start">{t("التاريخ", "Date")}</th>
-              <th className="p-3 text-start">{t("الفئة", "Catégorie")}</th>
-              <th className="p-3 text-start">{t("البيان", "Libellé")}</th>
-              <th className="p-3 text-start">{t("الطريقة", "Mode")}</th>
-              <th className="p-3 text-end">{t("المبلغ", "Montant")}</th>
+              <th className="p-3.5 text-start font-semibold">{t("التاريخ", "Date")}</th>
+              <th className="p-3.5 text-start font-semibold">{t("الفئة", "Catégorie")}</th>
+              <th className="p-3.5 text-start font-semibold">{t("البيان", "Libellé")}</th>
+              <th className="p-3.5 text-start font-semibold">{t("الطريقة", "Mode")}</th>
+              <th className="p-3.5 text-end font-semibold">{t("المبلغ", "Montant")}</th>
             </tr>
           </thead>
           <tbody>
             {state.expenses.map((ex: any) => (
-              <tr key={ex.id} className="border-t border-[#C8A45D]/10">
-                <td className="p-3 font-mono">{ex.date}</td>
-                <td className="p-3">{ex.category}</td>
-                <td className="p-3 font-semibold">{isAr ? ex.labelAr : ex.labelFr}</td>
-                <td className="p-3 font-mono">{ex.method}</td>
-                <td className="p-3 text-end font-mono font-bold text-rose-600">{formatDZD(ex.amount, lang)}</td>
+              <tr key={ex.id} className="border-t border-[var(--v14-border-subtle)] hover:bg-[var(--v14-pill-bg)]/50 transition-colors">
+                <td className="p-3.5 font-mono text-[var(--v14-ink-muted)] tabular-nums">{ex.date}</td>
+                <td className="p-3.5">{ex.category}</td>
+                <td className="p-3.5 font-semibold text-[var(--color-text)]">{isAr ? ex.labelAr : ex.labelFr}</td>
+                <td className="p-3.5 font-mono text-[var(--v14-ink-muted)]">{ex.method}</td>
+                <td className="p-3.5 text-end font-mono font-bold tabular-nums" style={{ color: "var(--v14-alert)" }}>
+                  {formatDZD(ex.amount, lang)}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -335,44 +454,164 @@ export function FinanceView({
 
 export function ReportsView({ state, kpis, lang, t }: CommercialSharedProps) {
   const isAr = lang === "ar";
-  const maxRetail = Math.max(1, ...state.models.map((m: any) => m.retailPrice));
+
+  const modelPricingData = useMemo(
+    () =>
+      (state.models || [])
+        .map((m: any) => ({
+          name: (isAr ? m.nameAr : m.nameFr || m.code || "").slice(0, 18),
+          retail: Number(m.retailPrice || 0),
+          cost: Number(m.laborCost || 0) + Number(m.overheadCost || 0),
+        }))
+        .sort((a: { retail: number }, b: { retail: number }) => b.retail - a.retail)
+        .slice(0, 8),
+    [state.models, isAr]
+  );
+
+  const expenseBreakdown = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const ex of state.expenses || []) {
+      const cat = ex.category || t("أخرى", "Autre");
+      map.set(cat, (map.get(cat) || 0) + Number(ex.amount || 0));
+    }
+    return Array.from(map.entries())
+      .filter(([, value]) => value > 0)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6)
+      .map(([name, value], idx) => ({
+        name,
+        value,
+        color: WINE_CHART_PALETTE[idx % WINE_CHART_PALETTE.length],
+      }));
+  }, [state.expenses, t]);
+
+  const totalExpCat = expenseBreakdown.reduce((s, e) => s + e.value, 0);
+
+  const tooltipStyle: React.CSSProperties = {
+    backgroundColor: "var(--v14-card)",
+    border: "1px solid var(--v14-border)",
+    borderRadius: "12px",
+    boxShadow: "var(--v14-shadow)",
+    color: "var(--v14-ink)",
+    fontSize: "12px",
+  };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      <div className="p-5 rounded-2xl border border-[#C8A45D]/25 space-y-4">
-        <h2 className="text-sm font-bold">{t("مقارنة أسعار بيع الموديلات", "Comparatif Prix des Modèles")}</h2>
-        <div className="space-y-3">
-          {state.models.map((m: any) => (
-            <div key={m.id} className="space-y-1 text-xs">
-              <div className="flex justify-between">
-                <span className="font-semibold">{isAr ? m.nameAr : m.nameFr}</span>
-                <span className="font-mono text-[#9E772F]">{formatDZD(m.retailPrice, lang)}</span>
+    <div className="space-y-6">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+        {/* Retail vs Labor+Overhead Cost Chart */}
+        <div className="xl:col-span-7 p-5 sm:p-6 rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] shadow-[var(--v14-shadow)] space-y-4">
+          <div>
+            <h2 className="text-sm font-bold text-[var(--color-text)]">
+              {t("مقارنة أسعار بيع الموديلات والتكلفة المباشرة", "Prix de vente vs coût direct des modèles")}
+            </h2>
+            <p className="text-xs text-[var(--v14-ink-muted)] mt-0.5">
+              {t("أعلى 8 موديلات حسب سعر البيع بالتجزئة", "Top 8 modèles par prix de vente")}
+            </p>
+          </div>
+          {modelPricingData.length === 0 ? (
+            <div className="h-[240px] rounded-xl border border-dashed border-[var(--v14-border)] flex flex-col items-center justify-center gap-2 text-xs text-[var(--v14-ink-muted)]">
+              <LucideIcon name="Shirt" size={22} className="opacity-45" />
+              <span>{t("لا توجد موديلات مسجّلة بعد.", "Aucun modèle enregistré.")}</span>
+            </div>
+          ) : (
+            <div className="h-[260px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={modelPricingData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+                  <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="var(--v14-border-subtle)" />
+                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: "var(--v14-ink-muted)" }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: 11, fill: "var(--v14-ink-muted)" }} axisLine={false} tickLine={false} width={56} />
+                  <Tooltip
+                    contentStyle={tooltipStyle}
+                    formatter={(val: number, name: string) => [
+                      formatDZD(Number(val), lang),
+                      name === "retail" ? t("سعر البيع", "Prix vente") : t("يد عاملة ومصاريف", "Main d'œuvre & frais"),
+                    ]}
+                  />
+                  <Bar dataKey="retail" fill="#64283E" radius={[6, 6, 0, 0]} maxBarSize={32} />
+                  <Bar dataKey="cost" fill="#E4D0AE" radius={[6, 6, 0, 0]} maxBarSize={32} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+
+        {/* Expense Breakdown Donut */}
+        <div className="xl:col-span-5 p-5 sm:p-6 rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] shadow-[var(--v14-shadow)] space-y-4">
+          <div>
+            <h2 className="text-sm font-bold text-[var(--color-text)]">
+              {t("توزيع المصاريف حسب الفئة", "Répartition des charges")}
+            </h2>
+            <p className="text-xs text-[var(--v14-ink-muted)] mt-0.5">
+              {t("أين تذهب تكاليف تشغيل الدار", "Postes principaux d'exploitation")}
+            </p>
+          </div>
+          {expenseBreakdown.length === 0 ? (
+            <div className="h-[240px] rounded-xl border border-dashed border-[var(--v14-border)] flex flex-col items-center justify-center gap-2 text-xs text-[var(--v14-ink-muted)]">
+              <LucideIcon name="ChartPie" size={22} className="opacity-45" />
+              <span>{t("لا توجد مصاريف مسجّلة بعد.", "Aucune charge enregistrée.")}</span>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-4">
+              <div className="relative h-[175px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie data={expenseBreakdown} dataKey="value" nameKey="name" innerRadius={50} outerRadius={74} paddingAngle={3} strokeWidth={0}>
+                      {expenseBreakdown.map((entry, idx) => (
+                        <Cell key={idx} fill={entry.color} />
+                      ))}
+                    </Pie>
+                    <Tooltip contentStyle={tooltipStyle} formatter={(val: number) => formatDZD(Number(val), lang)} />
+                  </PieChart>
+                </ResponsiveContainer>
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+                  <span className="text-xs font-mono font-bold tabular-nums">{expenseBreakdown.length}</span>
+                  <span className="text-[10px] text-[var(--v14-ink-muted)]">{t("فئات", "catég.")}</span>
+                </div>
               </div>
-              <div className="w-full h-2 rounded-full bg-[#C8A45D]/15 overflow-hidden">
-                <div className="h-full bg-[#9E772F]" style={{ width: `${Math.round((m.retailPrice / maxRetail) * 100)}%` }} />
+              <div className="space-y-2 text-xs">
+                {expenseBreakdown.map((item) => {
+                  const pct = totalExpCat > 0 ? Math.round((item.value / totalExpCat) * 100) : 0;
+                  return (
+                    <div key={item.name} className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
+                        <span className="truncate text-[var(--v14-ink-muted)]">{item.name}</span>
+                      </div>
+                      <span className="font-mono font-semibold tabular-nums shrink-0">{pct}%</span>
+                    </div>
+                  );
+                })}
               </div>
             </div>
-          ))}
+          )}
         </div>
       </div>
 
-      <div className="p-5 rounded-2xl border border-[#C8A45D]/25 space-y-3 text-xs">
-        <h2 className="text-sm font-bold">{t("الملخص المالي والتشغيلي", "Synthèse Financière & Stock")}</h2>
-        <div className="flex justify-between py-2 border-b border-[#C8A45D]/15">
-          <span>{t("قيمة المواد الخام بالمخزون", "Valeur stock matières")}</span>
-          <strong className="font-mono">{formatDZD(kpis.rawStockValue, lang)}</strong>
-        </div>
-        <div className="flex justify-between py-2 border-b border-[#C8A45D]/15">
-          <span>{t("قيمة المنتجات الجاهزة للبيع", "Valeur produits finis")}</span>
-          <strong className="font-mono">{formatDZD(kpis.finishedStockRetailValue, lang)}</strong>
-        </div>
-        <div className="flex justify-between py-2 border-b border-[#C8A45D]/15">
-          <span>{t("مستحقات غير محصّلة لدى الزبائن", "Créances clients")}</span>
-          <strong className="font-mono text-amber-600">{formatDZD(Math.max(0, kpis.totalSales - kpis.totalCollected), lang)}</strong>
-        </div>
-        <div className="flex justify-between py-2">
-          <span>{t("إجمالي المصاريف التشغيلية", "Charges d'exploitation")}</span>
-          <strong className="font-mono text-rose-600">{formatDZD(kpis.totalExpenses, lang)}</strong>
+      {/* Financial Summary Card */}
+      <div className="p-5 sm:p-6 rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] shadow-[var(--v14-shadow)] space-y-3 text-xs">
+        <h2 className="text-sm font-bold text-[var(--color-text)]">{t("الملخص المالي والتشغيلي", "Synthèse Financière & Stock")}</h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-1">
+          <div className="p-4 rounded-xl bg-[var(--v14-pill-bg)] space-y-1">
+            <span className="text-[var(--v14-ink-muted)] block">{t("قيمة المواد الخام بالمخزون", "Valeur stock matières")}</span>
+            <strong className="text-sm font-mono tabular-nums text-[var(--color-text)]">{formatDZD(kpis.rawStockValue, lang)}</strong>
+          </div>
+          <div className="p-4 rounded-xl bg-[var(--v14-pill-bg)] space-y-1">
+            <span className="text-[var(--v14-ink-muted)] block">{t("قيمة المنتجات الجاهزة للبيع", "Valeur produits finis")}</span>
+            <strong className="text-sm font-mono tabular-nums text-[var(--color-text)]">{formatDZD(kpis.finishedStockRetailValue, lang)}</strong>
+          </div>
+          <div className="p-4 rounded-xl space-y-1" style={{ backgroundColor: "var(--v14-warning-soft)" }}>
+            <span className="text-[var(--warning)] block">{t("مستحقات غير محصّلة لدى الزبائن", "Créances clients")}</span>
+            <strong className="text-sm font-mono tabular-nums" style={{ color: "var(--warning)" }}>
+              {formatDZD(Math.max(0, kpis.totalSales - kpis.totalCollected), lang)}
+            </strong>
+          </div>
+          <div className="p-4 rounded-xl space-y-1" style={{ backgroundColor: "var(--v14-alert-soft)" }}>
+            <span className="block" style={{ color: "var(--v14-alert)" }}>{t("إجمالي المصاريف التشغيلية", "Charges d'exploitation")}</span>
+            <strong className="text-sm font-mono tabular-nums" style={{ color: "var(--v14-alert)" }}>
+              {formatDZD(kpis.totalExpenses, lang)}
+            </strong>
+          </div>
         </div>
       </div>
     </div>
@@ -411,43 +650,43 @@ export function SettingsView({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      <form onSubmit={handleSave} className="p-5 rounded-2xl border border-[#C8A45D]/25 space-y-4 text-xs">
+      <form onSubmit={handleSave} className="p-5 rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] shadow-[var(--v14-shadow)] space-y-4 text-xs">
         <h2 className="text-sm font-bold">{t("بيانات الورشة والفواتير", "Identité de l'Atelier")}</h2>
         <div className="space-y-1">
-          <label className="opacity-75">{t("اسم الدار / الورشة", "Nom de la Maison")}</label>
-          <input value={name} onChange={(e) => setName(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-[#C8A45D]/30 bg-transparent" />
+          <label className="text-[var(--v14-ink-muted)]">{t("اسم الدار / الورشة", "Nom de la Maison")}</label>
+          <input value={name} onChange={(e) => setName(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)]" />
         </div>
         <div className="space-y-1">
-          <label className="opacity-75">{t("العنوان", "Adresse")}</label>
-          <input value={address} onChange={(e) => setAddress(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-[#C8A45D]/30 bg-transparent" />
+          <label className="text-[var(--v14-ink-muted)]">{t("العنوان", "Adresse")}</label>
+          <input value={address} onChange={(e) => setAddress(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)]" />
         </div>
         <div className="space-y-1">
-          <label className="opacity-75">{t("الرقم الجبائي NIF", "Identifiant Fiscal NIF")}</label>
-          <input value={taxId} onChange={(e) => setTaxId(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-[#C8A45D]/30 bg-transparent font-mono" />
+          <label className="text-[var(--v14-ink-muted)]">{t("الرقم الجبائي NIF", "Identifiant Fiscal NIF")}</label>
+          <input value={taxId} onChange={(e) => setTaxId(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)] font-mono" />
         </div>
-        <button type="submit" className="min-h-[40px] px-4 py-2 rounded-xl bg-[#9E772F] text-white font-bold">
+        <button type="submit" className="min-h-[40px] px-4 py-2 rounded-xl bg-[#64283E] hover:bg-[#4E1F30] text-[#F4EEE7] font-bold transition-colors">
           {saved ? t("تم الحفظ ✓", "Enregistré ✓") : t("حفظ الإعدادات", "Enregistrer")}
         </button>
       </form>
 
-      <div className="p-5 rounded-2xl border border-[#C8A45D]/25 space-y-4 text-xs">
+      <div className="p-5 rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] shadow-[var(--v14-shadow)] space-y-4 text-xs">
         <h2 className="text-sm font-bold">{t("اتصال Supabase والمصادقة", "Connexion Supabase & Auth")}</h2>
         <div className="space-y-2">
-          <div className="flex justify-between py-1.5 border-b border-[#C8A45D]/15">
+          <div className="flex justify-between py-1.5 border-b border-[var(--v14-border-subtle)]">
             <span>{t("حالة الاتصال", "Statut Sync")}</span>
-            <strong className="font-mono text-[#9E772F]">{syncStatus}</strong>
+            <strong className="font-mono text-[var(--accent)]">{syncStatus}</strong>
           </div>
-          <div className="flex justify-between py-1.5 border-b border-[#C8A45D]/15">
+          <div className="flex justify-between py-1.5 border-b border-[var(--v14-border-subtle)]">
             <span>{t("المستخدم الحالي", "Utilisateur")}</span>
             <strong>{authUser ? `${authUser.fullName} (${authUser.roleCode})` : t("وضع المعاينة المحلي", "Mode Démo Local")}</strong>
           </div>
         </div>
         {authUser ? (
-          <button type="button" onClick={onLogout} className="w-full min-h-[42px] rounded-xl border border-rose-500/40 text-rose-600 font-bold">
+          <button type="button" onClick={onLogout} className="w-full min-h-[42px] rounded-xl border border-[var(--v14-alert)]/40 text-[var(--v14-alert)] font-bold">
             {t("تسجيل الخروج الآمن", "Se déconnecter")}
           </button>
         ) : (
-          <button type="button" onClick={onOpenLogin} className="w-full min-h-[42px] rounded-xl bg-[#9E772F] text-white font-bold">
+          <button type="button" onClick={onOpenLogin} className="w-full min-h-[42px] rounded-xl bg-[#64283E] text-[#F4EEE7] font-bold">
             {t("تسجيل الدخول بحساب Supabase", "Se connecter avec Supabase")}
           </button>
         )}

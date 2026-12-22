@@ -215,11 +215,11 @@ export function UsersRbacView() {
     await loadRoster();
   };
 
-  const cardBg = isDark ? "bg-[#141315] border-[#272529]" : "bg-white border-[#E8E0D2]";
+  const cardBg = "bg-[var(--v14-card)] border-[var(--v14-border)] shadow-[var(--v14-shadow)]";
   const inputBg = isDark
-    ? "bg-[#0B0B0D] border-[#272529] text-white"
-    : "bg-[#FAF7F2] border-[#E8E0D2] text-[#141210]";
-  const muted = isDark ? "text-[#A0978B]" : "text-[#5C5349]";
+    ? "bg-[#1B0F14] border-[var(--v14-border)] text-[#F4EEE7]"
+    : "bg-[var(--color-background)] border-[var(--v14-border)] text-[var(--color-text)]";
+  const muted = "text-[var(--v14-ink-muted)]";
 
   const ownersCount = employees.filter((e) => e.isOwner).length;
   const activeCount = employees.filter((e) => e.isActive).length;
@@ -242,7 +242,7 @@ export function UsersRbacView() {
         <button
           type="button"
           onClick={() => setShowCreateForm((v) => !v)}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#A67C37] hover:bg-[#8F682B] text-white text-xs font-semibold transition-colors"
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#64283E] hover:bg-[#4E1F30] text-[#F4EEE7] text-xs font-semibold transition-colors"
         >
           <LucideIcon name={showCreateForm ? "X" : "Plus"} size={15} />
           <span>
@@ -265,7 +265,7 @@ export function UsersRbacView() {
         </div>
         <div className={`rounded-2xl border p-4 ${cardBg}`}>
           <p className={`text-[11px] ${muted}`}>{lang === "ar" ? "حسابات المالكة" : "Comptes Owner"}</p>
-          <p className="text-2xl font-bold mt-1 tabular-nums text-[#A67C37]">{ownersCount}</p>
+          <p className="text-2xl font-bold mt-1 tabular-nums text-[var(--accent)]">{ownersCount}</p>
         </div>
         <div className={`rounded-2xl border p-4 ${cardBg}`}>
           <p className={`text-[11px] ${muted}`}>{lang === "ar" ? "الحسابات النشطة" : "Comptes actifs"}</p>
@@ -417,12 +417,12 @@ export function UsersRbacView() {
                       isDenied
                         ? "border-red-500/40 bg-red-500/10 text-red-600 dark:text-red-400"
                         : isGranted
-                          ? "border-[#A67C37] bg-[#A67C37]/15 text-[#A67C37]"
+                          ? "border-[#64283E] bg-[var(--accent-soft)] text-[var(--accent)]"
                           : effective
                             ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
                             : isDark
-                              ? "border-[#272529] text-[#78716C]"
-                              : "border-[#E8E0D2] text-[#78716C]"
+                              ? "border-[var(--v14-border)] text-[var(--v14-ink-muted)]"
+                              : "border-[var(--v14-border)] text-[var(--v14-ink-muted)]"
                     }`}
                   >
                     <span className="truncate">{perm}</span>
@@ -437,14 +437,14 @@ export function UsersRbacView() {
             <button
               type="button"
               onClick={() => setShowCreateForm(false)}
-              className="px-4 py-2 rounded-xl border border-[#E8E0D2] dark:border-[#272529] text-xs font-medium"
+              className="px-4 py-2 rounded-xl border border-[var(--v14-border)] text-xs font-medium"
             >
               {lang === "ar" ? "إلغاء" : "Annuler"}
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="px-5 py-2 rounded-xl bg-[#A67C37] hover:bg-[#8F682B] disabled:opacity-60 text-white text-xs font-semibold"
+              className="px-5 py-2 rounded-xl bg-[#64283E] hover:bg-[#4E1F30] disabled:opacity-60 text-[#F4EEE7] text-xs font-semibold"
             >
               {saving
                 ? lang === "ar"
@@ -480,7 +480,7 @@ export function UsersRbacView() {
         <div className={`rounded-2xl border overflow-hidden ${cardBg}`}>
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
-              <thead className={isDark ? "bg-[#1B1A1D] text-[#A0978B]" : "bg-[#F4EFE6] text-[#5C5349]"}>
+              <thead className={isDark ? "bg-[var(--v14-pill-bg)] text-[var(--v14-ink-muted)]" : "bg-[var(--v14-pill-bg)] text-[var(--v14-ink-muted)]"}>
                 <tr>
                   <th className="py-3 px-4 text-start font-semibold">{lang === "ar" ? "المستخدم" : "Utilisateur"}</th>
                   <th className="py-3 px-4 text-start font-semibold">{lang === "ar" ? "الدور" : "Rôle"}</th>
@@ -489,11 +489,11 @@ export function UsersRbacView() {
                   <th className="py-3 px-4 text-end font-semibold">{lang === "ar" ? "إجراءات" : "Actions"}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E8E0D2] dark:divide-[#272529]">
+              <tbody className="divide-y divide-[var(--v14-border-subtle)]">
                 {employees.map((emp) => {
                   const isSelf = authUser?.id === emp.id;
                   return (
-                    <tr key={emp.id} className="hover:bg-[#A67C37]/5 transition-colors">
+                    <tr key={emp.id} className="hover:bg-[var(--v14-pill-bg)]/50 transition-colors">
                       <td className="py-3.5 px-4">
                         <p className="font-bold">{emp.fullName}</p>
                         <p className={`text-[11px] font-mono ${muted}`}>@{emp.username}</p>
@@ -502,10 +502,10 @@ export function UsersRbacView() {
                         <span
                           className={`inline-flex items-center px-2.5 py-1 rounded-lg text-[11px] font-semibold ${
                             emp.isOwner
-                              ? "bg-[#A67C37]/15 text-[#A67C37] border border-[#A67C37]/30"
+                              ? "bg-[var(--accent-soft)] text-[var(--accent)] border border-[#B18B56]/40"
                               : isDark
-                                ? "bg-[#1B1A1D] text-[#D6CEC2]"
-                                : "bg-[#F4EFE6] text-[#4A433B]"
+                                ? "bg-[var(--v14-pill-bg)] text-[var(--color-text)]"
+                                : "bg-[var(--v14-pill-bg)] text-[var(--color-text)]"
                           }`}
                         >
                           {lang === "ar" ? emp.roleNameAr : emp.roleNameFr}
@@ -529,7 +529,7 @@ export function UsersRbacView() {
                                 : "Suspendu"}
                           </span>
                           {emp.mfaEnabled && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#A67C37]/15 text-[#A67C37]">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--accent-soft)] text-[var(--accent)]">
                               MFA TOTP
                             </span>
                           )}
@@ -554,7 +554,7 @@ export function UsersRbacView() {
                                 setEditGrant(emp.customPermissionsGrant);
                                 setEditDeny(emp.customPermissionsDeny);
                               }}
-                              className="px-2.5 py-1.5 rounded-lg border border-[#A67C37]/40 text-[#A67C37] hover:bg-[#A67C37]/10 text-[11px] font-semibold disabled:opacity-40"
+                              className="px-2.5 py-1.5 rounded-lg border border-[var(--v14-border)] text-[var(--accent)] hover:bg-[var(--afa-champagne-soft)] text-[11px] font-semibold disabled:opacity-40"
                             >
                               {lang === "ar" ? "الصلاحيات" : "Droits"}
                             </button>
@@ -568,7 +568,7 @@ export function UsersRbacView() {
                                   emp.isActive ? "Compte suspendu." : "Compte réactivé."
                                 )
                               }
-                              className="px-2.5 py-1.5 rounded-lg border border-[#E8E0D2] dark:border-[#272529] text-[11px] font-medium hover:bg-red-500/10 disabled:opacity-40"
+                              className="px-2.5 py-1.5 rounded-lg border border-[var(--v14-border)] text-[11px] font-medium hover:bg-red-500/10 disabled:opacity-40"
                             >
                               {emp.isActive
                                 ? lang === "ar"
@@ -589,7 +589,7 @@ export function UsersRbacView() {
                                 )
                               }
                               title={lang === "ar" ? "إنهاء الجلسات" : "Révoquer les sessions"}
-                              className="p-1.5 rounded-lg border border-[#E8E0D2] dark:border-[#272529] hover:bg-[#A67C37]/10 disabled:opacity-40"
+                              className="p-1.5 rounded-lg border border-[var(--v14-border)] hover:bg-[var(--afa-champagne-soft)] disabled:opacity-40"
                             >
                               <LucideIcon name="RotateCcw" size={13} />
                             </button>
@@ -658,12 +658,12 @@ export function UsersRbacView() {
                     isDenied
                       ? "border-red-500/40 bg-red-500/10 text-red-600 dark:text-red-400"
                       : isGranted
-                        ? "border-[#A67C37] bg-[#A67C37]/15 text-[#A67C37]"
+                        ? "border-[#64283E] bg-[var(--accent-soft)] text-[var(--accent)]"
                         : effective
                           ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
                           : isDark
-                            ? "border-[#272529] text-[#78716C]"
-                            : "border-[#E8E0D2] text-[#78716C]"
+                            ? "border-[var(--v14-border)] text-[var(--v14-ink-muted)]"
+                            : "border-[var(--v14-border)] text-[var(--v14-ink-muted)]"
                   }`}
                 >
                   <span className="truncate">{perm}</span>
@@ -677,7 +677,7 @@ export function UsersRbacView() {
             <button
               type="button"
               onClick={() => setEditingEmp(null)}
-              className="px-4 py-2 rounded-xl border border-[#E8E0D2] dark:border-[#272529] text-xs font-medium"
+              className="px-4 py-2 rounded-xl border border-[var(--v14-border)] text-xs font-medium"
             >
               {lang === "ar" ? "إلغاء" : "Annuler"}
             </button>
@@ -695,7 +695,7 @@ export function UsersRbacView() {
                   "Rôle et permissions mis à jour."
                 )
               }
-              className="px-5 py-2 rounded-xl bg-[#A67C37] hover:bg-[#8F682B] text-white text-xs font-semibold"
+              className="px-5 py-2 rounded-xl bg-[#64283E] hover:bg-[#4E1F30] text-[#F4EEE7] text-xs font-semibold"
             >
               {lang === "ar" ? "حفظ التعديلات" : "Enregistrer"}
             </button>

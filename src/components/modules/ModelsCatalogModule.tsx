@@ -81,7 +81,7 @@ export function ModelsCatalogView({
 
   // Quick inline color adder
   const [quickColorOpen, setQuickColorOpen] = useState(false);
-  const [quickColor, setQuickColor] = useState({ code: "", nameAr: "", nameFr: "", hexCode: "#A67C37" });
+  const [quickColor, setQuickColor] = useState({ code: "", nameAr: "", nameFr: "", hexCode: "#64283E" });
 
   const scaleNames = useMemo(() => {
     return Array.from(new Set(sizes.map((s) => s.scaleName)));
@@ -175,7 +175,7 @@ export function ModelsCatalogView({
     });
     if (res?.ok) {
       setSelectedColorCodes((prev) => Array.from(new Set([...prev, quickColor.code.trim().toUpperCase()])));
-      setQuickColor({ code: "", nameAr: "", nameFr: "", hexCode: "#A67C37" });
+      setQuickColor({ code: "", nameAr: "", nameFr: "", hexCode: "#64283E" });
       setQuickColorOpen(false);
     }
   };
@@ -319,7 +319,7 @@ export function ModelsCatalogView({
               type="checkbox"
               checked={showArchived}
               onChange={(e) => setShowArchived(e.target.checked)}
-              className="accent-[#A67C37]"
+              className="accent-[#64283E]"
             />
             <span style={{ color: "var(--text-secondary)" }}>{t("عرض المؤرشفة", "Voir archivés")}</span>
           </label>
@@ -379,13 +379,13 @@ export function ModelsCatalogView({
                 className="group rounded-2xl border overflow-hidden flex flex-col cursor-pointer transition-transform duration-200 hover:-translate-y-0.5 text-start"
                 style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}
               >
-                <div className="aspect-[4/3] bg-[#121110] relative overflow-hidden">
+                <div className="aspect-[4/3] bg-[#2E141F] relative overflow-hidden">
                   <img
                     src={mod.coverImageUrl || mod.image || "/assets/abaya_black.webp"}
                     alt={isAr ? mod.nameAr : mod.nameFr}
                     className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                   />
-                  <span className="absolute top-3 start-3 px-2.5 py-1 rounded-full text-[11px] font-mono bg-black/75 text-[#E5C882]">
+                  <span className="absolute top-3 start-3 px-2.5 py-1 rounded-full text-[11px] font-mono bg-[#64283E]/90 text-[#E4D0AE]">
                     {mod.code}
                   </span>
                   <div className="absolute top-3 end-3 flex items-center gap-1.5">
@@ -834,7 +834,7 @@ export function ModelsCatalogView({
                                   prev.map((x) => (x.key === row.key ? { ...x, include: e.target.checked } : x))
                                 )
                               }
-                              className="accent-[#A67C37]"
+                              className="accent-[#64283E]"
                             />
                           </td>
                           <td className="p-2 whitespace-nowrap">
@@ -956,7 +956,7 @@ export function ModelsCatalogView({
           <div className="space-y-6 text-xs">
             {/* 5-Angle Gallery Viewer */}
             <div className="space-y-2">
-              <div className="aspect-[4/3] rounded-2xl overflow-hidden border bg-[#121110]" style={{ borderColor: "var(--border)" }}>
+              <div className="aspect-[4/3] rounded-2xl overflow-hidden border bg-[#2E141F]" style={{ borderColor: "var(--border)" }}>
                 <img
                   src={gallerySlides[activeGalleryIdx]?.url || detailModel.coverImageUrl || detailModel.image || "/assets/abaya_black.webp"}
                   alt={gallerySlides[activeGalleryIdx]?.label || detailModel.nameFr}
@@ -1085,7 +1085,7 @@ export function ModelsCatalogView({
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
-                        <div className="hidden sm:block text-[#141210] dark:text-[#F6F2EB]">
+                        <div className="hidden sm:block text-[var(--color-text)]">
                           <BarcodeSvg value={v.barcode || v.code} height={22} className="w-24" />
                         </div>
                         <span

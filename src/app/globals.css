@@ -4,82 +4,145 @@
 @tailwind utilities;
 
 :root {
-  --bg: #faf7f2;
-  --surface: #ffffff;
-  --surface-muted: #f4efe6;
-  --border: #e8e0d2;
-  --border-subtle: #efe9de;
-  --text-primary: #141210;
-  --text-secondary: #5c5349;
-  --text-muted: #8a7f72;
-  --accent: #a67c37;
-  --accent-hover: #8f682b;
-  --accent-soft: rgba(166, 124, 55, 0.12);
-  --sidebar-bg: #121110;
-  --sidebar-border: #262320;
-  --danger: #b42318;
-  --success: #047857;
-  --warning: #b45309;
-  --v14-canvas: #f8f9fb;
-  --v14-card: #ffffff;
-  --v14-border: #eceef2;
-  --v14-border-subtle: #f3f4f6;
-  --v14-ink: #111827;
-  --v14-ink-muted: #6b7280;
-  --v14-pill-bg: #f3f4f6;
-  --v14-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-  --v14-chart-ink: #18181b;
-  --v14-positive: #10b981;
-  --v14-positive-soft: rgba(16, 185, 129, 0.1);
-  --v14-alert: #ef4444;
-  --v14-alert-soft: rgba(239, 68, 68, 0.1);
-  --v14-warning-soft: rgba(245, 158, 11, 0.12);
+  /* Typography */
+  --font-arabic: "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif;
+  --font-sans: "Plus Jakarta Sans", "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif;
+  --font-display: "Cormorant Garamond", Georgia, serif;
+
+  /* AFAF EL ASLI — Official Atelier Wine v1.0 Palette */
+  --afa-deep-bordeaux: #64283e;
+  --afa-deep-bordeaux-hover: #4e1f30;
+  --afa-deep-bordeaux-soft: rgba(100, 40, 62, 0.08);
+  --afa-soft-porcelain: #f4eee7;
+  --afa-porcelain-card: #fffdfb;
+  --afa-dusty-taupe: #c5b2a7;
+  --afa-taupe-border: rgba(197, 178, 167, 0.58);
+  --afa-taupe-subtle: rgba(197, 178, 167, 0.3);
+  --afa-dark-espresso: #382b29;
+  --afa-muted-espresso: #6b5a56;
+  --afa-antique-gold: #b18b56;
+  --afa-antique-gold-soft: rgba(177, 139, 86, 0.14);
+  --afa-champagne: #e4d0ae;
+  --afa-champagne-soft: rgba(228, 208, 174, 0.48);
+
+  /* Semantic aliases (Atelier Wine spec §8) */
+  --color-primary: var(--afa-deep-bordeaux);
+  --color-background: var(--afa-soft-porcelain);
+  --color-surface: var(--afa-porcelain-card);
+  --color-surface-muted: var(--afa-dusty-taupe);
+  --color-text: var(--afa-dark-espresso);
+  --color-text-muted: var(--afa-muted-espresso);
+  --color-accent: var(--afa-antique-gold);
+  --color-accent-soft: var(--afa-champagne);
+  --color-button-primary-bg: var(--afa-deep-bordeaux);
+  --color-button-primary-text: var(--afa-soft-porcelain);
+  --color-button-secondary-bg: var(--afa-champagne);
+  --color-button-secondary-text: var(--afa-dark-espresso);
+
+  /* GEMINI.md / legacy aliases */
+  --bg-canvas: var(--afa-soft-porcelain);
+  --bg-surface: var(--afa-porcelain-card);
+  --brand-gold: var(--afa-antique-gold);
+  --bg: var(--afa-soft-porcelain);
+  --surface: var(--afa-porcelain-card);
+  --surface-muted: rgba(228, 208, 174, 0.28);
+  --border: var(--afa-taupe-border);
+  --border-subtle: var(--afa-taupe-subtle);
+  --text-primary: var(--afa-dark-espresso);
+  --text-secondary: var(--afa-muted-espresso);
+  --text-muted: var(--afa-muted-espresso);
+  --accent: var(--afa-deep-bordeaux);
+  --accent-hover: var(--afa-deep-bordeaux-hover);
+  --accent-soft: var(--afa-deep-bordeaux-soft);
+  --sidebar-bg: #64283e;
+  --sidebar-border: rgba(228, 208, 174, 0.22);
+  --danger: #991b1b;
+  --success: #166534;
+  --warning: #8a4f0a;
+
+  /* Minimalism Class Dashboard tokens mapped to Atelier Wine */
+  --v14-canvas: var(--afa-soft-porcelain);
+  --v14-card: var(--afa-porcelain-card);
+  --v14-border: var(--afa-taupe-border);
+  --v14-border-subtle: var(--afa-taupe-subtle);
+  --v14-ink: var(--afa-dark-espresso);
+  --v14-ink-muted: var(--afa-muted-espresso);
+  --v14-pill-bg: rgba(197, 178, 167, 0.22);
+  --v14-shadow: 0 1px 2px rgba(56, 43, 41, 0.05);
+  --v14-chart-ink: #64283e;
+  --v14-positive: #166534;
+  --v14-positive-soft: rgba(22, 101, 52, 0.1);
+  --v14-alert: #991b1b;
+  --v14-alert-soft: rgba(153, 27, 27, 0.09);
+  --v14-warning-soft: rgba(177, 139, 86, 0.18);
 }
 
 .dark {
-  --bg: #0b0b0d;
-  --surface: #141315;
-  --surface-muted: #1b1a1d;
-  --border: #272529;
-  --border-subtle: #1f1e22;
-  --text-primary: #f6f2eb;
-  --text-secondary: #c2b8aa;
-  --text-muted: #8a8278;
-  --accent: #d4af37;
-  --accent-hover: #c5a059;
-  --accent-soft: rgba(212, 175, 55, 0.14);
-  --sidebar-bg: #09090b;
-  --sidebar-border: #1e1d21;
-  --danger: #f87171;
-  --success: #34d399;
-  --warning: #fbbf24;
-  --v14-canvas: #0b0b0d;
-  --v14-card: #141315;
-  --v14-border: #272529;
-  --v14-border-subtle: #1f1e22;
-  --v14-ink: #f6f2eb;
-  --v14-ink-muted: #9ca3af;
-  --v14-pill-bg: #1f1e22;
-  --v14-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
-  --v14-chart-ink: #d4af37;
-  --v14-positive: #34d399;
-  --v14-positive-soft: rgba(52, 211, 153, 0.14);
-  --v14-alert: #f87171;
-  --v14-alert-soft: rgba(248, 113, 113, 0.14);
-  --v14-warning-soft: rgba(251, 191, 36, 0.14);
+  /* Deep Wine Dark Mode — avoids cold pure black per Atelier Wine guidelines */
+  --afa-deep-bordeaux: #7b324c;
+  --afa-deep-bordeaux-hover: #8f3c59;
+  --afa-deep-bordeaux-soft: rgba(228, 208, 174, 0.12);
+  --afa-soft-porcelain: #1b0f14;
+  --afa-porcelain-card: #26161c;
+  --afa-taupe-border: rgba(197, 178, 167, 0.22);
+  --afa-taupe-subtle: rgba(197, 178, 167, 0.12);
+  --afa-dark-espresso: #f4eee7;
+  --afa-muted-espresso: #c5b2a7;
+  --afa-antique-gold-soft: rgba(177, 139, 86, 0.2);
+  --afa-champagne-soft: rgba(228, 208, 174, 0.16);
+
+  --bg: #1b0f14;
+  --surface: #26161c;
+  --surface-muted: #321d25;
+  --border: rgba(197, 178, 167, 0.22);
+  --border-subtle: rgba(197, 178, 167, 0.12);
+  --text-primary: #f4eee7;
+  --text-secondary: #c5b2a7;
+  --text-muted: #c5b2a7;
+  --accent: #e4d0ae;
+  --accent-hover: #b18b56;
+  --accent-soft: rgba(228, 208, 174, 0.12);
+  --sidebar-bg: #2e141f;
+  --sidebar-border: rgba(228, 208, 174, 0.16);
+  --danger: #fca5a5;
+  --success: #6ee7b7;
+  --warning: #e4d0ae;
+
+  --v14-canvas: #1b0f14;
+  --v14-card: #26161c;
+  --v14-border: rgba(197, 178, 167, 0.22);
+  --v14-border-subtle: rgba(197, 178, 167, 0.12);
+  --v14-ink: #f4eee7;
+  --v14-ink-muted: #c5b2a7;
+  --v14-pill-bg: #321d25;
+  --v14-shadow: 0 2px 6px rgba(10, 4, 7, 0.35);
+  --v14-chart-ink: #e4d0ae;
+  --v14-positive: #6ee7b7;
+  --v14-positive-soft: rgba(110, 231, 183, 0.14);
+  --v14-alert: #fca5a5;
+  --v14-alert-soft: rgba(252, 165, 165, 0.14);
+  --v14-warning-soft: rgba(228, 208, 174, 0.16);
 }
 
 html,
 body {
   overflow-x: clip;
-  background-color: var(--bg);
-  color: var(--text-primary);
+  background-color: var(--color-background);
+  color: var(--color-text);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
+html[lang="ar"] body {
+  font-family: var(--font-arabic), var(--font-sans), system-ui, sans-serif;
+}
+
+html[lang="fr"] body {
+  font-family: var(--font-sans), var(--font-arabic), system-ui, sans-serif;
+}
+
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--brand-gold);
   outline-offset: 2px;
 }
 
@@ -96,4 +159,10 @@ body {
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.afa-card {
+  background-color: var(--v14-card);
+  border: 1px solid var(--v14-border);
+  box-shadow: var(--v14-shadow);
 }

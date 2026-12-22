@@ -74,7 +74,7 @@ export function DashboardView({
     return stages.map((st) => ({
       name: isAr ? st.nameAr : st.nameFr,
       count: (state.productionOrders || []).filter((po: any) => po.status !== "COMPLETED" && po.stageCode === st.code).length,
-      color: st.colorHex || "#A67C37",
+      color: st.colorHex || "#64283E",
     }));
   }, [state.productionStages, state.productionOrders, isAr]);
 
@@ -85,7 +85,7 @@ export function DashboardView({
         {[
           { label: t("إجمالي المبيعات", "Chiffre d'Affaires"), value: kpis.totalSales, isMoney: true, icon: "ChartNoAxesCombined" as const, accent: "var(--accent)" },
           { label: t("صافي التدفق النقدي", "Trésorerie Nette"), value: kpis.netProfit, isMoney: true, icon: "Wallet" as const, accent: "var(--success)" },
-          { label: t("قيمة المخزون", "Valeur du Stock"), value: kpis.rawStockValue + kpis.finishedStockRetailValue, isMoney: true, icon: "Boxes" as const, accent: "#6D5BD0" },
+          { label: t("قيمة المخزون", "Valeur du Stock"), value: kpis.rawStockValue + kpis.finishedStockRetailValue, isMoney: true, icon: "Boxes" as const, accent: "#64283E" },
           { label: t("أوامر الإنتاج النشطة", "Ordres Actifs"), value: kpis.activeProductionCount, isMoney: false, icon: "Factory" as const, accent: "var(--warning)" },
         ].map((card) => (
           <SpotlightCard
@@ -155,15 +155,15 @@ export function DashboardView({
                 <AreaChart data={salesTrend} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
                   <defs>
                     <linearGradient id="atelierSalesFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#A67C37" stopOpacity={0.28} />
-                      <stop offset="95%" stopColor="#A67C37" stopOpacity={0.0} />
+                      <stop offset="5%" stopColor="#64283E" stopOpacity={0.28} />
+                      <stop offset="95%" stopColor="#64283E" stopOpacity={0.0} />
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="rgba(166,124,55,0.12)" />
-                  <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#8A7F72" }} />
-                  <YAxis tick={{ fontSize: 11, fill: "#8A7F72" }} width={58} />
+                  <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#6B5A56" }} />
+                  <YAxis tick={{ fontSize: 11, fill: "#6B5A56" }} width={58} />
                   <Tooltip formatter={(val: any) => formatDZD(Number(val), lang)} />
-                  <Area type="monotone" dataKey="sales" stroke="#A67C37" strokeWidth={2.2} fill="url(#atelierSalesFill)" />
+                  <Area type="monotone" dataKey="sales" stroke="#64283E" strokeWidth={2.2} fill="url(#atelierSalesFill)" />
                 </AreaChart>
               </ResponsiveContainer>
             )}
@@ -184,8 +184,8 @@ export function DashboardView({
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={ordersByStage} layout="vertical" margin={{ top: 4, right: 16, left: 8, bottom: 4 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(166,124,55,0.1)" horizontal={false} />
-                <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11, fill: "#8A7F72" }} />
-                <YAxis type="category" dataKey="name" tick={{ fontSize: 10, fill: "#8A7F72" }} width={86} />
+                <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11, fill: "#6B5A56" }} />
+                <YAxis type="category" dataKey="name" tick={{ fontSize: 10, fill: "#6B5A56" }} width={86} />
                 <Tooltip />
                 <Bar dataKey="count" radius={[0, 6, 6, 0]}>
                   {ordersByStage.map((entry, idx) => (
@@ -219,10 +219,10 @@ export function DashboardView({
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={stockByCategory} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="rgba(166,124,55,0.12)" />
-                  <XAxis dataKey="name" tick={{ fontSize: 10, fill: "#8A7F72" }} />
-                  <YAxis tick={{ fontSize: 10, fill: "#8A7F72" }} width={58} />
+                  <XAxis dataKey="name" tick={{ fontSize: 10, fill: "#6B5A56" }} />
+                  <YAxis tick={{ fontSize: 10, fill: "#6B5A56" }} width={58} />
                   <Tooltip formatter={(val: any) => formatDZD(Number(val), lang)} />
-                  <Bar dataKey="value" fill="#A67C37" radius={[8, 8, 0, 0]} />
+                  <Bar dataKey="value" fill="#64283E" radius={[8, 8, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             )}

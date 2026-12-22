@@ -118,7 +118,7 @@ function ImageSlotCard({
         handleFile(e.dataTransfer.files?.[0]);
       }}
       className={`rounded-2xl border p-2.5 flex flex-col gap-2 transition-colors ${
-        dragging ? "border-[#A67C37] bg-[#A67C37]/10" : ""
+        dragging ? "border-[#64283E] bg-[#64283E]/10" : ""
       } ${isCover ? "sm:col-span-2 lg:col-span-1" : ""}`}
       style={{
         borderColor: dragging ? "var(--accent)" : "var(--border)",
@@ -162,7 +162,7 @@ function ImageSlotCard({
             <span className="text-[11px] font-mono text-white tabular-nums">{progress}%</span>
             <div className="w-full h-1.5 rounded-full bg-white/20 overflow-hidden">
               <div
-                className="h-full bg-[#D4AF37] origin-left transition-transform duration-150"
+                className="h-full bg-[#64283E] origin-left transition-transform duration-150"
                 style={{ transform: `scaleX(${Math.max(0.05, progress / 100)})` }}
               />
             </div>

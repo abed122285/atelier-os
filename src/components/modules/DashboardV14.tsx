@@ -5,6 +5,8 @@ import { AnimatePresence, motion, MotionConfig } from "framer-motion";
 import {
   Area,
   AreaChart,
+  Bar,
+  BarChart,
   CartesianGrid,
   Cell,
   Pie,
@@ -34,6 +36,7 @@ import { CountUp } from "@/components/react-bits/CountUp";
 type PeriodKey = "TODAY" | "7D" | "30D" | "90D" | "ALL";
 type ChartMetricMode = "revenue" | "cashflow";
 type BreakdownMode = "stages" | "stock";
+type ChannelMode = "payments" | "expenses";
 type OpsTab = "alerts" | "production";
 
 interface CategoryRow {
@@ -51,12 +54,12 @@ interface DashboardV14Props {
 
 const EASE_OUT_EXPO: [number, number, number, number] = [0.22, 1, 0.36, 1];
 const BREAKDOWN_PALETTE = [
-  "#A67C37",
-  "#18181B",
-  "#10B981",
-  "#6B7280",
-  "#D4AF37",
-  "#EF4444",
+  "#64283E",
+  "#B18B56",
+  "#382B29",
+  "#C5B2A7",
+  "#8F3C59",
+  "#E4D0AE",
 ];
 
 const PERIOD_OPTIONS: Array<{ key: PeriodKey; ar: string; fr: string; days: number | null }> = [
@@ -146,6 +149,7 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
   const [period, setPeriod] = useState<PeriodKey>("30D");
   const [chartMode, setChartMode] = useState<ChartMetricMode>("revenue");
   const [breakdownMode, setBreakdownMode] = useState<BreakdownMode>("stages");
+  const [channelMode, setChannelMode] = useState<ChannelMode>("payments");
   const [opsTab, setOpsTab] = useState<OpsTab>("alerts");
 
   const invoices: InvoiceItemRecord[] = useMemo(() => state.invoices || [], [state.invoices]);
@@ -252,6 +256,7 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
 
     return {
       currentInvoices,
+      currentExpenses,
       revenue,
       revenueDelta: computeDeltaPercent(revenue, prevRevenue),
       collected,
@@ -326,6 +331,59 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
 
   const breakdownTotal = breakdownItems.reduce((sum, item) => sum + item.value, 0);
 
+  // Top-selling models / pieces in the active period
+  const topProducts = useMemo(() => {
+    const byModel = new Map<string, { name: string; revenue: number; units: number }>();
+    for (const inv of periodData.currentInvoices) {
+      for (const it of inv.items || []) {
+        const key = (isAr ? it.nameAr : it.nameFr) || it.code || "—";
+        const current = byModel.get(key) || { name: key.slice(0, 20), revenue: 0, units: 0 };
+        current.revenue += Number(it.qty || 0) * Number(it.unitPrice || 0);
+        current.units += Number(it.qty || 0);
+        byModel.set(key, current);
+      }
+    }
+    return Array.from(byModel.values())
+      .filter((x) => x.revenue > 0)
+      .sort((a, b) => b.revenue - a.revenue)
+      .slice(0, 5);
+  }, [periodData.currentInvoices, isAr]);
+
+  // Payment methods vs Expense categories in the active period
+  const channelItems = useMemo(() => {
+    const map = new Map<string, number>();
+    if (channelMode === "payments") {
+      for (const inv of periodData.currentInvoices) {
+        const m = (inv.method || "CASH").toUpperCase();
+        const label =
+          m === "CASH"
+            ? t("نقداً", "Espèces")
+            : m === "BANK_TRANSFER"
+              ? t("تحويل بنكي", "Virement")
+              : m === "BARIDIMOB"
+                ? "BaridiMob"
+                : m;
+        map.set(label, (map.get(label) || 0) + Number(inv.paid || inv.total || 0));
+      }
+    } else {
+      for (const ex of periodData.currentExpenses) {
+        const label = ex.category || t("أخرى", "Autre");
+        map.set(label, (map.get(label) || 0) + Number(ex.amount || 0));
+      }
+    }
+    return Array.from(map.entries())
+      .filter(([, value]) => value > 0)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6)
+      .map(([name, value], idx) => ({
+        name,
+        value,
+        color: BREAKDOWN_PALETTE[idx % BREAKDOWN_PALETTE.length],
+      }));
+  }, [channelMode, periodData.currentInvoices, periodData.currentExpenses, isAr]);
+
+  const channelTotal = channelItems.reduce((sum, item) => sum + item.value, 0);
+
   const getCustomerName = (id: string) => {
     if (!id || id === "WALKIN") return t("زبونة عابرة", "Passage");
     return customers.find((c) => c.id === id)?.name || t("زبونة", "Cliente");
@@ -354,16 +412,19 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
   };
 
   const tooltipStyle: React.CSSProperties = {
-    backgroundColor: isDark ? "#18181B" : "#FFFFFF",
-    border: `1px solid ${isDark ? "#272529" : "#ECEEF2"}`,
+    backgroundColor: isDark ? "#26161C" : "#FFFDFB",
+    border: `1px solid ${isDark ? "rgba(197,178,167,0.28)" : "rgba(197,178,167,0.6)"}`,
     borderRadius: "12px",
-    boxShadow: "0 8px 24px rgba(15, 23, 42, 0.08)",
-    color: isDark ? "#F6F2EB" : "#111827",
+    boxShadow: "0 8px 24px rgba(56, 43, 41, 0.12)",
+    color: isDark ? "#F4EEE7" : "#382B29",
     fontSize: "12px",
   };
 
-  const primaryStroke = isDark ? "#D4AF37" : "#18181B";
-  const accentStroke = "#A67C37";
+  const primaryStroke = isDark ? "#E4D0AE" : "#64283E";
+  const accentStroke = "#B18B56";
+  const primaryButtonBg = "#64283E";
+  const gridStroke = isDark ? "rgba(197,178,167,0.14)" : "rgba(197,178,167,0.35)";
+  const tickFill = isDark ? "#C5B2A7" : "#6B5A56";
 
   return (
     <MotionConfig reducedMotion="user">
@@ -379,7 +440,7 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
             <h2 className="text-xl sm:text-2xl font-bold tracking-tight truncate">
               {t(
                 `لوحة القيادة • ${state.workshop.nameAr || "دار عفاف الأصلي"}`,
-                `Tableau de bord • ${state.workshop.nameFr || "Maison AFAF EL ASSLI"}`
+                `Tableau de bord • ${state.workshop.nameFr || "Maison AFAF EL ASLI"}`
               )}
             </h2>
           </div>
@@ -407,7 +468,7 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
                     onClick={() => setPeriod(opt.key)}
                     className="relative px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors"
                     style={{
-                      color: active ? (isDark ? "#0B0B0D" : "#FFFFFF") : "var(--v14-ink-muted)",
+                      color: active ? (isDark ? "#382B29" : "#F4EEE7") : "var(--v14-ink-muted)",
                     }}
                   >
                     {active && (
@@ -415,7 +476,7 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
                         layoutId="v14-period-pill"
                         transition={{ duration: 0.22, ease: EASE_OUT_EXPO }}
                         className="absolute inset-0 rounded-full"
-                        style={{ backgroundColor: isDark ? "#D4AF37" : "#111827" }}
+                        style={{ backgroundColor: isDark ? "#E4D0AE" : "#64283E" }}
                       />
                     )}
                     <span className="relative z-10">{isAr ? opt.ar : opt.fr}</span>
@@ -447,7 +508,8 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
                 onClick={() => onNavigate("pos")}
                 className="min-h-[38px] px-4 rounded-xl text-xs font-semibold text-white flex items-center gap-1.5 transition-opacity hover:opacity-90"
                 style={{
-                  backgroundColor: accentStroke,
+                  backgroundColor: primaryButtonBg,
+                  color: "#F4EEE7",
                   boxShadow: "var(--v14-shadow)",
                 }}
               >
@@ -774,7 +836,7 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
                         type="button"
                         onClick={() => onNavigate("pos")}
                         className="mt-1 px-3 py-1.5 rounded-lg text-[11px] font-semibold text-white"
-                        style={{ backgroundColor: accentStroke }}
+                        style={{ backgroundColor: primaryButtonBg, color: "#F4EEE7" }}
                       >
                         {t("إصدار أول فاتورة بيع", "Créer une première vente")}
                       </button>
@@ -793,15 +855,15 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
                           <stop offset="100%" stopColor={accentStroke} stopOpacity={0} />
                         </linearGradient>
                       </defs>
-                      <CartesianGrid vertical={false} strokeDasharray="3 3" stroke={isDark ? "#272529" : "#ECEEF2"} />
+                      <CartesianGrid vertical={false} strokeDasharray="3 3" stroke={gridStroke} />
                       <XAxis
                         dataKey="label"
-                        tick={{ fontSize: 11, fill: isDark ? "#9CA3AF" : "#6B7280" }}
+                        tick={{ fontSize: 11, fill: tickFill }}
                         axisLine={false}
                         tickLine={false}
                       />
                       <YAxis
-                        tick={{ fontSize: 11, fill: isDark ? "#9CA3AF" : "#6B7280" }}
+                        tick={{ fontSize: 11, fill: tickFill }}
                         axisLine={false}
                         tickLine={false}
                         width={56}
@@ -840,7 +902,7 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
                           <Area
                             type="monotone"
                             dataKey="net"
-                            stroke="#10B981"
+                            stroke={isDark ? "#6EE7B7" : "#166534"}
                             strokeWidth={2}
                             fill="url(#v14AccentGrad)"
                             dot={false}
@@ -848,7 +910,7 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
                           <Area
                             type="monotone"
                             dataKey="expenses"
-                            stroke="#EF4444"
+                            stroke={isDark ? "#FCA5A5" : "#991B1B"}
                             strokeWidth={1.8}
                             fillOpacity={0}
                             dot={false}
@@ -973,7 +1035,190 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
           </div>
         </section>
 
-        {/* 4. Row 3 — Operational Action Grid (6 cols + 6 cols) */}
+        {/* 3b. Row 3 — Deep Sales & Payment Analytics (6 cols + 6 cols) */}
+        <section className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+          {/* Top-Selling Models Horizontal Bar Chart */}
+          <div
+            className="xl:col-span-6 rounded-2xl border p-5 sm:p-6 flex flex-col gap-4"
+            style={{
+              backgroundColor: "var(--v14-card)",
+              borderColor: "var(--v14-border)",
+              boxShadow: "var(--v14-shadow)",
+            }}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold">{t("أكثر الموديلات مبيعاً", "Meilleures ventes")}</h3>
+                <p className="text-xs mt-0.5" style={{ color: "var(--v14-ink-muted)" }}>
+                  {t("أعلى 5 موديلات حسب إيراد الفترة المحددة", "Top 5 modèles par chiffre d'affaires")}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate("models")}
+                className="text-xs font-semibold hover:underline shrink-0"
+                style={{ color: "var(--accent)" }}
+              >
+                {t("الكتالوج", "Catalogue")}
+              </button>
+            </div>
+
+            {topProducts.length === 0 ? (
+              <div
+                className="h-[220px] rounded-xl border border-dashed flex flex-col items-center justify-center gap-2 text-center p-4"
+                style={{ borderColor: "var(--v14-border)", color: "var(--v14-ink-muted)" }}
+              >
+                <LucideIcon name="Shirt" size={22} className="opacity-45" />
+                <p className="text-xs">
+                  {t("لا توجد مبيعات موديلات في هذه الفترة.", "Aucune vente de modèle sur cette période.")}
+                </p>
+              </div>
+            ) : (
+              <div className="h-[230px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={topProducts} layout="vertical" margin={{ top: 4, right: 16, left: 4, bottom: 4 }}>
+                    <CartesianGrid horizontal={false} strokeDasharray="3 3" stroke={gridStroke} />
+                    <XAxis type="number" tick={{ fontSize: 11, fill: tickFill }} axisLine={false} tickLine={false} />
+                    <YAxis
+                      type="category"
+                      dataKey="name"
+                      width={108}
+                      tick={{ fontSize: 11, fill: tickFill }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <Tooltip
+                      contentStyle={tooltipStyle}
+                      formatter={(val: number, _name: string, props: { payload?: { units?: number } }) => [
+                        `${formatDZD(Number(val), lang)}${props?.payload?.units ? ` (${props.payload.units} ${t("قطعة", "pcs")})` : ""}`,
+                        t("الإيراد", "Revenu"),
+                      ]}
+                    />
+                    <Bar dataKey="revenue" fill={primaryStroke} radius={[0, 6, 6, 0]} maxBarSize={26} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </div>
+
+          {/* Payment Methods vs Expense Categories Donut Chart */}
+          <div
+            className="xl:col-span-6 rounded-2xl border p-5 sm:p-6 flex flex-col gap-4"
+            style={{
+              backgroundColor: "var(--v14-card)",
+              borderColor: "var(--v14-border)",
+              boxShadow: "var(--v14-shadow)",
+            }}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold">
+                  {channelMode === "payments"
+                    ? t("توزيع طرق الدفع", "Modes de paiement")
+                    : t("توزيع المصاريف", "Répartition des charges")}
+                </h3>
+                <p className="text-xs mt-0.5" style={{ color: "var(--v14-ink-muted)" }}>
+                  {channelMode === "payments"
+                    ? t("المبالغ المحصّلة حسب قناة الدفع", "Encaissements par moyen de paiement")
+                    : t("فئات المصاريف في الفترة المحددة", "Postes de charges sur la période")}
+                </p>
+              </div>
+              <div
+                className="inline-flex p-0.5 rounded-lg border text-[11px] font-semibold"
+                style={{ backgroundColor: "var(--v14-pill-bg)", borderColor: "var(--v14-border)" }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setChannelMode("payments")}
+                  className="px-2.5 py-1 rounded-md transition-colors"
+                  style={{
+                    backgroundColor: channelMode === "payments" ? "var(--v14-card)" : "transparent",
+                    color: channelMode === "payments" ? "var(--v14-ink)" : "var(--v14-ink-muted)",
+                  }}
+                >
+                  {t("طرق الدفع", "Paiements")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setChannelMode("expenses")}
+                  className="px-2.5 py-1 rounded-md transition-colors"
+                  style={{
+                    backgroundColor: channelMode === "expenses" ? "var(--v14-card)" : "transparent",
+                    color: channelMode === "expenses" ? "var(--v14-ink)" : "var(--v14-ink-muted)",
+                  }}
+                >
+                  {t("المصاريف", "Charges")}
+                </button>
+              </div>
+            </div>
+
+            {channelItems.length === 0 ? (
+              <div
+                className="h-[220px] rounded-xl border border-dashed flex flex-col items-center justify-center gap-2 text-center p-4"
+                style={{ borderColor: "var(--v14-border)", color: "var(--v14-ink-muted)" }}
+              >
+                <LucideIcon name="Wallet" size={22} className="opacity-45" />
+                <p className="text-xs">
+                  {channelMode === "payments"
+                    ? t("لا توجد مدفوعات مسجّلة في هذه الفترة.", "Aucun paiement sur cette période.")
+                    : t("لا توجد مصاريف مسجّلة في هذه الفترة.", "Aucune charge sur cette période.")}
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 items-center gap-4">
+                <div className="relative h-[190px] w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={channelItems}
+                        dataKey="value"
+                        nameKey="name"
+                        innerRadius={54}
+                        outerRadius={78}
+                        paddingAngle={3}
+                        strokeWidth={0}
+                      >
+                        {channelItems.map((entry, idx) => (
+                          <Cell key={idx} fill={entry.color} />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        contentStyle={tooltipStyle}
+                        formatter={(val: number) => formatDZD(Number(val), lang)}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-2">
+                    <span className="text-xs font-bold font-mono tabular-nums truncate max-w-[100px]">
+                      {formatDZD(channelTotal, lang)}
+                    </span>
+                    <span className="text-[10px]" style={{ color: "var(--v14-ink-muted)" }}>
+                      {t("الإجمالي", "Total")}
+                    </span>
+                  </div>
+                </div>
+                <div className="space-y-2.5 text-xs">
+                  {channelItems.map((item) => {
+                    const pct = channelTotal > 0 ? Math.round((item.value / channelTotal) * 100) : 0;
+                    return (
+                      <div key={item.name} className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
+                          <span className="truncate" style={{ color: "var(--v14-ink-muted)" }}>
+                            {item.name}
+                          </span>
+                        </div>
+                        <span className="font-mono font-semibold tabular-nums shrink-0">{pct}%</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* 4. Row 4 — Operational Action Grid (6 cols + 6 cols) */}
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Recent Sales & Invoices Table */}
           <div
@@ -1140,7 +1385,7 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
                       className="min-h-[160px] rounded-xl border border-dashed flex flex-col items-center justify-center gap-2 text-center p-4"
                       style={{ borderColor: "var(--v14-border)", color: "var(--v14-ink-muted)" }}
                     >
-                      <LucideIcon name="ShieldCheck" size={22} className="opacity-50 text-emerald-500" />
+                      <LucideIcon name="ShieldCheck" size={22} className="opacity-50 text-[#166534] dark:text-[#6EE7B7]" />
                       <p className="text-xs">{t("جميع المواد الأولية فوق الحد الأدنى الآمن.", "Toutes les matières sont au-dessus du seuil.")}</p>
                     </div>
                   ) : (

@@ -115,17 +115,24 @@ export function AuthGateScreen({ loading = false }: { loading?: boolean }) {
     return (
       <div
         dir={lang === "ar" ? "rtl" : "ltr"}
-        className={`min-h-screen flex items-center justify-center p-6 ${
-          isDark ? "bg-[#0B0B0D] text-[#F6F2EB]" : "bg-[#FAF7F2] text-[#141210]"
-        }`}
+        className="min-h-screen flex items-center justify-center p-6 bg-[var(--afa-deep-bordeaux)] text-[var(--afa-soft-porcelain)]"
       >
-        <div className="flex flex-col items-center gap-4">
-          <div className="w-12 h-12 rounded-2xl border border-[#D4AF37]/40 bg-[#121110] flex items-center justify-center">
-            <span className="text-[#D4AF37] font-bold text-lg tracking-wider">AE</span>
+        <div className="flex flex-col items-center gap-5">
+          <div className="w-20 h-20 rounded-2xl border border-[#B18B56]/40 bg-[#4E1F30]/60 flex items-center justify-center p-3">
+            <img
+              src="/assets/logo_af_crest.webp"
+              alt="AFAF EL ASLI"
+              className="w-full h-full object-contain"
+            />
           </div>
-          <p className="text-xs tracking-wide opacity-70">
-            {lang === "ar" ? "جاري التحقق من الجلسة الآمنة..." : "Vérification de la session sécurisée..."}
-          </p>
+          <div className="text-center space-y-1">
+            <p className="font-display text-lg tracking-[0.22em] text-[#E4D0AE]">
+              AFAF EL ASLI
+            </p>
+            <p className="text-xs text-[#F4EEE7]/75">
+              {lang === "ar" ? "جاري التحقق من الجلسة الآمنة..." : "Vérification de la session sécurisée..."}
+            </p>
+          </div>
         </div>
       </div>
     );
@@ -134,45 +141,47 @@ export function AuthGateScreen({ loading = false }: { loading?: boolean }) {
   return (
     <div
       dir={lang === "ar" ? "rtl" : "ltr"}
-      className={`min-h-screen grid grid-cols-1 lg:grid-cols-12 ${
-        isDark ? "bg-[#0B0B0D] text-[#F6F2EB]" : "bg-[#FAF7F2] text-[#141210]"
-      }`}
+      className="min-h-screen grid grid-cols-1 lg:grid-cols-12 bg-[var(--color-background)] text-[var(--color-text)]"
     >
-      {/* Editorial Brand Column */}
-      <aside className="lg:col-span-5 bg-[#121110] text-[#F6F2EB] p-8 sm:p-12 flex flex-col justify-between border-b lg:border-b-0 lg:border-e border-[#262320]">
+      {/* Editorial Deep Bordeaux Brand Column */}
+      <aside className="lg:col-span-5 bg-[#64283E] dark:bg-[#2E141F] text-[#F4EEE7] p-8 sm:p-12 flex flex-col justify-between border-b lg:border-b-0 lg:border-e border-[#B18B56]/30">
         <div>
-          <div className="flex items-center gap-3.5">
-            <div className="w-11 h-11 rounded-xl border border-[#D4AF37]/40 bg-[#1B1917] flex items-center justify-center shrink-0">
-              <span className="text-[#D4AF37] font-bold text-base tracking-widest">AE</span>
+          <div className="flex items-center gap-4">
+            <div className="w-16 h-16 rounded-2xl border border-[#B18B56]/40 bg-[#4E1F30]/55 flex items-center justify-center p-2.5 shrink-0">
+              <img
+                src="/assets/logo_af_crest.webp"
+                alt="AFAF EL ASLI"
+                className="w-full h-full object-contain"
+              />
             </div>
             <div>
-              <p className="text-sm font-bold tracking-wider text-[#F6F2EB]">AFAF EL ASSLI</p>
-              <p className="text-[11px] text-[#D4AF37]">
-                {lang === "ar" ? "دار الأزياء الراقية • ATELIER OS" : "Maison de Haute Couture • ATELIER OS"}
+              <p className="font-display text-xl font-semibold tracking-[0.14em] text-[#F4EEE7]">
+                AFAF EL ASLI
+              </p>
+              <p className="text-xs text-[#E4D0AE]">
+                {lang === "ar" ? "دار عفاف الأصلي للأزياء الراقية" : "Maison de Haute Couture"}
               </p>
             </div>
           </div>
 
-          <div className="mt-12 lg:mt-20 max-w-md">
-            <p className="text-xs font-semibold text-[#D4AF37] mb-3">
-              {lang === "ar" ? "النظام المركزي المحمي للدار" : "Système ERP privé et sécurisé"}
-            </p>
-            <h1 className="text-2xl sm:text-3xl font-bold leading-snug text-white">
+          <div className="mt-14 lg:mt-24 max-w-md space-y-4">
+            <div className="w-12 h-px bg-[#B18B56]" aria-hidden="true" />
+            <h1 className="text-2xl sm:text-3xl font-semibold leading-snug text-[#F4EEE7]">
               {lang === "ar"
-                ? "إدارة الإنتاج، المخزون، والمبيعات بمعيار دور الأزياء الراقية."
+                ? "إدارة الإنتاج والمخزون والمبيعات بهدوء وأناقة الدار."
                 : "Pilotez l'atelier, les stocks et les ventes avec la rigueur haute couture."}
             </h1>
-            <p className="mt-4 text-sm text-[#A9A093] leading-relaxed">
+            <p className="text-sm text-[#F4EEE7]/80 leading-relaxed">
               {lang === "ar"
-                ? "وصول حصري للمالكة وفريق العمل المخوّل مع مصادقة ثنائية (MFA) وعزل كامل للصلاحيات عبر 27 إذناً دقيقاً."
-                : "Accès réservé à la direction et aux équipes autorisées avec double authentification (MFA) et contrôle RBAC sur 27 permissions."}
+                ? "منصة داخلية محمية للمالكة وفريق العمل المخوّل بمصادقة ثنائية (MFA) وعزل كامل للصلاحيات عبر 27 إذناً دقيقاً."
+                : "Accès privé réservé à la direction et aux équipes autorisées avec double authentification (MFA) et contrôle RBAC sur 27 permissions."}
             </p>
           </div>
         </div>
 
-        <div className="mt-10 pt-6 border-t border-[#262320] flex items-center justify-between text-[11px] text-[#8A8278]">
-          <span>Maison AFAF EL ASSLI • Alger</span>
-          <span className="text-[#D4AF37]/90">PostgreSQL RLS • MFA</span>
+        <div className="mt-12 pt-5 border-t border-[#E4D0AE]/20 flex items-center justify-between text-[11px] text-[#E4D0AE]/85">
+          <span>Maison AFAF EL ASLI • Alger</span>
+          <span className="font-mono">Atelier Wine • MFA</span>
         </div>
       </aside>
 
@@ -182,11 +191,7 @@ export function AuthGateScreen({ loading = false }: { loading?: boolean }) {
           <button
             type="button"
             onClick={() => setLang(lang === "ar" ? "fr" : "ar")}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors ${
-              isDark
-                ? "border-[#272529] bg-[#141315] hover:bg-[#1B1A1D]"
-                : "border-[#E8E0D2] bg-white hover:bg-[#F4EFE6]"
-            }`}
+            className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--v14-border)] bg-[var(--v14-card)] text-[var(--color-text)] hover:bg-[var(--afa-champagne-soft)] text-xs font-medium transition-colors"
           >
             <LucideIcon name="Languages" size={14} />
             <span>{lang === "ar" ? "FR" : "عربي"}</span>
@@ -195,39 +200,35 @@ export function AuthGateScreen({ loading = false }: { loading?: boolean }) {
             type="button"
             onClick={() => setTheme(isDark ? "light" : "dark")}
             aria-label={isDark ? "Light mode" : "Dark mode"}
-            className={`p-2 rounded-xl border transition-colors ${
-              isDark
-                ? "border-[#272529] bg-[#141315] hover:bg-[#1B1A1D]"
-                : "border-[#E8E0D2] bg-white hover:bg-[#F4EFE6]"
-            }`}
+            className="min-w-[38px] min-h-[38px] p-2 rounded-xl border border-[var(--v14-border)] bg-[var(--v14-card)] text-[var(--color-text)] hover:bg-[var(--afa-champagne-soft)] transition-colors flex items-center justify-center"
           >
             <LucideIcon name={isDark ? "Sun" : "Moon"} size={15} />
           </button>
         </div>
 
         <div className="w-full max-w-md mx-auto my-auto py-8">
-          <div
-            className={`rounded-2xl border p-6 sm:p-8 ${
-              isDark ? "bg-[#141315] border-[#272529]" : "bg-white border-[#E8E0D2]"
-            }`}
-          >
-            <div className="mb-6">
-              <h2 className="text-xl font-bold">
+          <div className="rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] p-7 sm:p-9 shadow-[var(--v14-shadow)]">
+            <div className="mb-7 space-y-1.5">
+              <div className="inline-flex items-center gap-2 text-[11px] font-medium text-[var(--v14-ink-muted)]">
+                <span className="w-5 h-px bg-[#B18B56]" aria-hidden="true" />
+                <span>ATELIER OS</span>
+              </div>
+              <h2 className="text-xl font-bold text-[var(--color-text)]">
                 {mfaStep
                   ? lang === "ar"
                     ? "التحقق الثنائي (MFA)"
                     : "Vérification en deux étapes (MFA)"
                   : lang === "ar"
-                    ? "تسجيل الدخول إلى ATELIER OS"
-                    : "Connexion à ATELIER OS"}
+                    ? "تسجيل الدخول"
+                    : "Connexion"}
               </h2>
-              <p className={`text-xs mt-1.5 ${isDark ? "text-[#A0978B]" : "text-[#5C5349]"}`}>
+              <p className="text-xs text-[var(--v14-ink-muted)] leading-relaxed">
                 {mfaStep
                   ? lang === "ar"
                     ? "أدخل الرمز المكون من 6 أرقام الظاهر في تطبيق المصادقة."
                     : "Entrez le code à 6 chiffres affiché dans votre application Authenticator."
                   : lang === "ar"
-                    ? "أدخل اسم المستخدم وكلمة المرور للوصول إلى لوحة إدارة الدار."
+                    ? "أدخل اسم المستخدم أو البريد الإلكتروني وكلمة المرور للوصول إلى نظام الدار."
                     : "Saisissez votre identifiant et mot de passe pour accéder à l'atelier."}
               </p>
             </div>
@@ -235,7 +236,7 @@ export function AuthGateScreen({ loading = false }: { loading?: boolean }) {
             {errorMsg && (
               <div
                 role="alert"
-                className="mb-5 rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-600 dark:text-red-400 flex items-start gap-2"
+                className="mb-5 rounded-xl border border-[var(--v14-alert)]/30 bg-[var(--v14-alert-soft)] px-3.5 py-2.5 text-xs text-[var(--v14-alert)] flex items-start gap-2"
               >
                 <LucideIcon name="AlertTriangle" size={15} className="shrink-0 mt-0.5" />
                 <span>{errorMsg}</span>
@@ -248,7 +249,7 @@ export function AuthGateScreen({ loading = false }: { loading?: boolean }) {
                   <div>
                     <label
                       htmlFor="login-username"
-                      className="block text-xs font-semibold mb-1.5"
+                      className="block text-xs font-semibold mb-1.5 text-[var(--color-text)]"
                     >
                       {lang === "ar" ? "اسم المستخدم أو البريد الإلكتروني" : "Identifiant ou e-mail"}
                     </label>
@@ -261,18 +262,14 @@ export function AuthGateScreen({ loading = false }: { loading?: boolean }) {
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                       placeholder="afaf_owner / user@example.com"
-                      className={`w-full rounded-xl border px-3.5 py-2.5 text-sm transition-colors ${
-                        isDark
-                          ? "bg-[#0B0B0D] border-[#272529] text-white placeholder:text-[#666]"
-                          : "bg-[#FAF7F2] border-[#E8E0D2] text-[#141210] placeholder:text-[#9A8F82]"
-                      }`}
+                      className="w-full rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)] px-3.5 py-2.5 text-sm text-[var(--color-text)] placeholder:text-[var(--v14-ink-muted)]/70 transition-colors"
                     />
                   </div>
 
                   <div>
                     <label
                       htmlFor="login-password"
-                      className="block text-xs font-semibold mb-1.5"
+                      className="block text-xs font-semibold mb-1.5 text-[var(--color-text)]"
                     >
                       {lang === "ar" ? "كلمة المرور" : "Mot de passe"}
                     </label>
@@ -285,11 +282,7 @@ export function AuthGateScreen({ loading = false }: { loading?: boolean }) {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="••••••••••••"
-                      className={`w-full rounded-xl border px-3.5 py-2.5 text-sm transition-colors ${
-                        isDark
-                          ? "bg-[#0B0B0D] border-[#272529] text-white placeholder:text-[#666]"
-                          : "bg-[#FAF7F2] border-[#E8E0D2] text-[#141210] placeholder:text-[#9A8F82]"
-                      }`}
+                      className="w-full rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)] px-3.5 py-2.5 text-sm text-[var(--color-text)] placeholder:text-[var(--v14-ink-muted)]/70 transition-colors"
                     />
                   </div>
                 </>
@@ -297,7 +290,7 @@ export function AuthGateScreen({ loading = false }: { loading?: boolean }) {
                 <div>
                   <label
                     htmlFor="login-totp"
-                    className="block text-xs font-semibold mb-1.5"
+                    className="block text-xs font-semibold mb-1.5 text-[var(--color-text)]"
                   >
                     {lang === "ar" ? "رمز التحقق (6 أرقام)" : "Code TOTP (6 chiffres)"}
                   </label>
@@ -312,11 +305,7 @@ export function AuthGateScreen({ loading = false }: { loading?: boolean }) {
                     value={totpCode}
                     onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
                     placeholder="000000"
-                    className={`w-full rounded-xl border px-4 py-3 text-center text-xl tracking-[0.45em] font-mono tabular-nums ${
-                      isDark
-                        ? "bg-[#0B0B0D] border-[#D4AF37]/50 text-[#D4AF37]"
-                        : "bg-[#FAF7F2] border-[#A67C37]/50 text-[#141210]"
-                    }`}
+                    className="w-full rounded-xl border border-[#B18B56] bg-[var(--color-background)] px-4 py-3 text-center text-xl tracking-[0.45em] font-mono tabular-nums text-[var(--color-text)]"
                   />
                   <button
                     type="button"
@@ -325,7 +314,7 @@ export function AuthGateScreen({ loading = false }: { loading?: boolean }) {
                       setTotpCode("");
                       setErrorMsg("");
                     }}
-                    className="mt-2.5 text-xs text-[#A67C37] hover:underline"
+                    className="mt-2.5 text-xs font-medium text-[var(--accent)] hover:underline"
                   >
                     {lang === "ar" ? "العودة لتغيير الحساب" : "Revenir aux identifiants"}
                   </button>
@@ -335,7 +324,7 @@ export function AuthGateScreen({ loading = false }: { loading?: boolean }) {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full py-2.5 px-4 rounded-xl bg-[#A67C37] hover:bg-[#8F682B] disabled:opacity-60 text-white text-sm font-semibold transition-colors flex items-center justify-center gap-2"
+                className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-[#64283E] hover:bg-[#4E1F30] disabled:opacity-60 text-[#F4EEE7] text-sm font-semibold transition-colors flex items-center justify-center gap-2"
               >
                 {submitting ? (
                   <span>{lang === "ar" ? "جاري التحقق..." : "Authentification..."}</span>
@@ -352,7 +341,7 @@ export function AuthGateScreen({ loading = false }: { loading?: boolean }) {
           </div>
         </div>
 
-        <p className={`text-center text-[11px] ${isDark ? "text-[#6D665E]" : "text-[#8A7F72]"}`}>
+        <p className="text-center text-[11px] text-[var(--v14-ink-muted)]">
           {lang === "ar"
             ? "جميع الجلسات والعمليات مسجلة في سجل التدقيق الأمني لدار عفاف الأصلي."
             : "Toutes les sessions et actions sont enregistrées dans le journal d'audit."}

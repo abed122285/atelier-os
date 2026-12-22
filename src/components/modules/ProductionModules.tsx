@@ -308,7 +308,7 @@ export function ProductionView({
                                   type="button"
                                   onClick={() => openQcModal(po)}
                                   className="flex-1 py-1 px-2 rounded-lg text-white text-[10px] font-bold"
-                                  style={{ backgroundColor: st.isQcGate ? "#B42318" : "var(--accent)" }}
+                                  style={{ backgroundColor: st.isQcGate ? "#991B1B" : "var(--accent)" }}
                                 >
                                   {t("فحص QC وإنهاء", "QC & Terminer")}
                                 </button>
@@ -602,9 +602,9 @@ export function FinishedProductsView({
           const marginPct = fp.price > 0 ? Math.round(((fp.price - fp.cost) / fp.price) * 100) : 0;
           return (
             <div key={fp.id} className="rounded-2xl border overflow-hidden flex flex-col" style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}>
-              <div className="h-44 bg-[#121110] relative">
+              <div className="h-44 bg-[#2E141F] relative">
                 <img src={fp.image || "/assets/abaya_black.webp"} alt={fp.nameFr} className="w-full h-full object-cover" />
-                <span className="absolute top-3 start-3 px-2.5 py-1 rounded-full text-[11px] font-mono bg-black/75 text-[#E5C882]">{fp.code}</span>
+                <span className="absolute top-3 start-3 px-2.5 py-1 rounded-full text-[11px] font-mono bg-[#64283E]/90 text-[#E4D0AE]">{fp.code}</span>
                 <span className={`absolute top-3 end-3 px-2.5 py-1 rounded-full text-[11px] font-mono ${fp.stock <= 0 ? "bg-red-900/90 text-red-200" : fp.stock <= (fp.reorderLevel ?? 2) ? "bg-amber-900/90 text-amber-200" : "bg-emerald-950/90 text-emerald-300"}`}>
                   {fp.stock} {t("في المخزون", "en stock")}
                 </span>
@@ -616,7 +616,7 @@ export function FinishedProductsView({
                     {fp.colorHex && <span className="w-3 h-3 rounded-full border border-black/15" style={{ backgroundColor: fp.colorHex }} />}
                     <span>{t("المقاس", "Taille")} {fp.size} • {fp.color}</span>
                   </p>
-                  <div className="pt-1 text-[#141210] dark:text-[#F6F2EB] opacity-85">
+                  <div className="pt-1 text-[var(--color-text)] opacity-85">
                     <BarcodeSvg value={fp.barcode || fp.code} height={22} />
                   </div>
                 </div>

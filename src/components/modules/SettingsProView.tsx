@@ -130,11 +130,11 @@ export function SettingsProView({
   }, [state.workshop]);
 
   // Sub-forms
-  const [colorForm, setColorForm] = useState({ id: "", code: "", nameAr: "", nameFr: "", hexCode: "#A67C37", sortOrder: 1, isActive: true });
+  const [colorForm, setColorForm] = useState({ id: "", code: "", nameAr: "", nameFr: "", hexCode: "#64283E", sortOrder: 1, isActive: true });
   const [sizeForm, setSizeForm] = useState({ id: "", scaleName: "LETTER", code: "", labelAr: "", labelFr: "", sortOrder: 1, isActive: true });
   const [unitForm, setUnitForm] = useState({ id: "", code: "", nameAr: "", nameFr: "", precision: 2, isActive: true });
   const [catForm, setCatForm] = useState({ id: "", code: "", domain: "MODEL", nameAr: "", nameFr: "" });
-  const [stageForm, setStageForm] = useState({ id: "", code: "", nameAr: "", nameFr: "", colorHex: "#A67C37", sortOrder: 1, isQcGate: false, isActive: true });
+  const [stageForm, setStageForm] = useState({ id: "", code: "", nameAr: "", nameFr: "", colorHex: "#64283E", sortOrder: 1, isQcGate: false, isActive: true });
   const [whForm, setWhForm] = useState({ id: "", code: "", nameAr: "", nameFr: "", locationAddress: "", isDefault: false });
 
   const isUsingFallbackCatalog =
@@ -388,7 +388,7 @@ export function SettingsProView({
                 id: colorForm.id && !colorForm.id.startsWith("default-") ? colorForm.id : undefined,
                 nameFr: colorForm.nameFr || colorForm.nameAr,
               });
-              if (res?.ok) setColorForm({ id: "", code: "", nameAr: "", nameFr: "", hexCode: "#A67C37", sortOrder: (state.colors || []).length + 1, isActive: true });
+              if (res?.ok) setColorForm({ id: "", code: "", nameAr: "", nameFr: "", hexCode: "#64283E", sortOrder: (state.colors || []).length + 1, isActive: true });
             }}
             className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 items-end"
           >
@@ -412,7 +412,7 @@ export function SettingsProView({
               </div>
             </div>
             <label className="flex items-center gap-2 h-9 px-2 cursor-pointer">
-              <input type="checkbox" checked={colorForm.isActive} onChange={(e) => setColorForm({ ...colorForm, isActive: e.target.checked })} className="accent-[#A67C37]" />
+              <input type="checkbox" checked={colorForm.isActive} onChange={(e) => setColorForm({ ...colorForm, isActive: e.target.checked })} className="accent-[#64283E]" />
               <span>{t("نشط", "Actif")}</span>
             </label>
             <button type="submit" className="min-h-[38px] px-4 rounded-xl text-white font-bold" style={{ backgroundColor: "var(--accent)" }}>
@@ -613,7 +613,7 @@ export function SettingsProView({
                 nameFr: stageForm.nameFr || stageForm.nameAr,
                 sortOrder: Number(stageForm.sortOrder) || (state.productionStages || []).length + 1,
               });
-              if (res?.ok) setStageForm({ id: "", code: "", nameAr: "", nameFr: "", colorHex: "#A67C37", sortOrder: (state.productionStages || []).length + 1, isQcGate: false, isActive: true });
+              if (res?.ok) setStageForm({ id: "", code: "", nameAr: "", nameFr: "", colorHex: "#64283E", sortOrder: (state.productionStages || []).length + 1, isQcGate: false, isActive: true });
             }}
             className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 items-end"
           >
@@ -634,7 +634,7 @@ export function SettingsProView({
               <input type="color" value={stageForm.colorHex} onChange={(e) => setStageForm({ ...stageForm, colorHex: e.target.value })} className="h-9 w-full rounded-xl border cursor-pointer" style={{ borderColor: "var(--border)" }} />
             </div>
             <label className="flex items-center gap-2 h-9 px-2 cursor-pointer">
-              <input type="checkbox" checked={stageForm.isQcGate} onChange={(e) => setStageForm({ ...stageForm, isQcGate: e.target.checked })} className="accent-[#A67C37]" />
+              <input type="checkbox" checked={stageForm.isQcGate} onChange={(e) => setStageForm({ ...stageForm, isQcGate: e.target.checked })} className="accent-[#64283E]" />
               <span>{t("بوابة جودة QC", "Porte QC")}</span>
             </label>
             <button type="submit" className="min-h-[38px] px-4 rounded-xl text-white font-bold" style={{ backgroundColor: "var(--accent)" }}>
@@ -745,34 +745,34 @@ export function SettingsProView({
           {/* Live Previews */}
           <div className="space-y-5">
             {/* Invoice Header/Footer Preview */}
-            <div className="rounded-2xl border p-5 space-y-4 bg-white text-[#141210]" style={{ borderColor: "var(--border)" }}>
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-[#8A7F72]">
+            <div className="rounded-2xl border p-5 space-y-4 bg-[#FFFDFB] text-[#382B29]" style={{ borderColor: "var(--border)" }}>
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-[#6B5A56]">
                 {t(`معاينة حية للفاتورة (${identity.defaultPrintFormat.toUpperCase()})`, `Aperçu Facture (${identity.defaultPrintFormat.toUpperCase()})`)}
               </div>
-              <div className={`${identity.defaultPrintFormat === "thermal" ? "max-w-[260px] mx-auto" : ""} border border-dashed border-[#D6CFC2] rounded-xl p-4 space-y-3`}>
-                <div className="flex items-start justify-between gap-2 border-b-2 border-[#A67C37] pb-2.5">
+              <div className={`${identity.defaultPrintFormat === "thermal" ? "max-w-[260px] mx-auto" : ""} border border-dashed border-[#C5B2A7] rounded-xl p-4 space-y-3`}>
+                <div className="flex items-start justify-between gap-2 border-b-2 border-[#64283E] pb-2.5">
                   <div>
                     <div className="font-bold text-sm">{isAr ? identity.workshopNameAr : identity.workshopNameFr}</div>
-                    <div className="text-[10px] text-[#5C5349]">{isAr ? identity.addressAr : identity.addressFr}</div>
-                    {identity.phone && <div className="text-[10px] font-mono text-[#5C5349]">{identity.phone}</div>}
+                    <div className="text-[10px] text-[#6B5A56]">{isAr ? identity.addressAr : identity.addressFr}</div>
+                    {identity.phone && <div className="text-[10px] font-mono text-[#6B5A56]">{identity.phone}</div>}
                   </div>
                   <div className="text-end font-mono text-[10px]">
-                    <div className="font-bold text-[#A67C37]">
+                    <div className="font-bold text-[#64283E]">
                       {identity.invoicePrefix}-{new Date().getFullYear()}-{String(identity.nextInvoiceNumber).padStart(4, "0")}
                     </div>
                     <div>{identity.currencyDisplay}</div>
                   </div>
                 </div>
-                <div className="text-[10px] text-[#5C5349] flex flex-wrap gap-x-3 gap-y-0.5 font-mono">
+                <div className="text-[10px] text-[#6B5A56] flex flex-wrap gap-x-3 gap-y-0.5 font-mono">
                   {identity.taxIdNif && <span>NIF: {identity.taxIdNif}</span>}
                   {identity.rcNumber && <span>RC: {identity.rcNumber}</span>}
                   {identity.taxIdAi && <span>AI: {identity.taxIdAi}</span>}
                 </div>
-                <div className="py-2 border-y border-[#EFE9DE] text-[10px] flex justify-between">
+                <div className="py-2 border-y border-[#C5B2A7]/40 text-[10px] flex justify-between">
                   <span>{t("عباية كوتور — أسود / M", "Abaya Couture — Noir / M")}</span>
                   <strong className="font-mono">{formatDZD(55000, lang)}</strong>
                 </div>
-                <div className="text-center text-[10px] text-[#5C5349]">
+                <div className="text-center text-[10px] text-[#6B5A56]">
                   {isAr ? identity.invoiceFooterAr : identity.invoiceFooterFr}
                 </div>
               </div>
@@ -787,7 +787,7 @@ export function SettingsProView({
                 </span>
               </div>
               <div className="flex justify-center py-2">
-                <div className="w-56 border border-dashed border-[#A67C37]/60 rounded-xl p-3 bg-white text-[#141210] text-center space-y-1">
+                <div className="w-56 border border-dashed border-[#B18B56]/70 rounded-xl p-3 bg-[#FFFDFB] text-[#382B29] text-center space-y-1">
                   <div className="text-[9px] uppercase tracking-widest text-[#666]">{identity.workshopNameFr}</div>
                   <div className="text-xs font-bold">{t("عباية ملكية كوتور", "Abaya Royale Couture")}</div>
                   <div className="text-[10px] text-[#444]">{t("أسود ملكي / M", "Noir Royal / M")}</div>
@@ -795,7 +795,7 @@ export function SettingsProView({
                     <BarcodeSvg value="2001234567893" height={34} />
                   </div>
                   <div className="font-mono text-[9px] tracking-widest">2001234567893</div>
-                  <div className="flex justify-between font-mono text-[10px] border-t border-[#E8E0D2] pt-1">
+                  <div className="flex justify-between font-mono text-[10px] border-t border-[#C5B2A7]/60 pt-1">
                     <span>ABY-001-BLK-M</span>
                     <strong>{formatDZD(55000, lang)}</strong>
                   </div>

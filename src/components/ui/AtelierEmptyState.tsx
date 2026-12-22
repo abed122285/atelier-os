@@ -26,31 +26,18 @@ export function AtelierEmptyState({
   descriptionAr,
   descriptionFr,
   lang,
-  isDark,
   actionLabelAr,
   actionLabelFr,
   onAction,
   isSearchEmpty = false,
   onResetSearch,
 }: AtelierEmptyStateProps) {
-  const cardBg = isDark
-    ? "bg-[#141315] border-[#272529]"
-    : "bg-white border-[#E8E0D2]";
-  const iconBg = isDark
-    ? "bg-[#D4AF37]/10 text-[#D4AF37] border-[#D4AF37]/25"
-    : "bg-[#A67C37]/10 text-[#A67C37] border-[#A67C37]/25";
-  const mutedText = isDark ? "text-[#A0978B]" : "text-[#5C5349]";
-
   return (
-    <div
-      className={`rounded-2xl border p-8 sm:p-10 text-center flex flex-col items-center justify-center ${cardBg}`}
-    >
-      <div
-        className={`w-12 h-12 rounded-2xl border flex items-center justify-center mb-4 ${iconBg}`}
-      >
+    <div className="rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] shadow-[var(--v14-shadow)] p-8 sm:p-10 text-center flex flex-col items-center justify-center">
+      <div className="w-12 h-12 rounded-2xl border border-[#B18B56]/35 bg-[var(--afa-champagne-soft)] text-[var(--color-text)] flex items-center justify-center mb-4">
         <LucideIcon name={isSearchEmpty ? "Search" : icon} size={22} />
       </div>
-      <h3 className="text-base font-bold mb-1.5">
+      <h3 className="text-base font-bold mb-1.5 text-[var(--color-text)]">
         {isSearchEmpty
           ? lang === "ar"
             ? "لا توجد نتائج مطابقة للبحث"
@@ -59,7 +46,7 @@ export function AtelierEmptyState({
             ? titleAr
             : titleFr}
       </h3>
-      <p className={`text-xs sm:text-sm max-w-md leading-relaxed ${mutedText}`}>
+      <p className="text-xs sm:text-sm max-w-md leading-relaxed text-[var(--v14-ink-muted)]">
         {isSearchEmpty
           ? lang === "ar"
             ? "جرّب كلمة بحث أخرى أو أعد ضبط الفلتر لعرض جميع السجلات."
@@ -73,7 +60,7 @@ export function AtelierEmptyState({
         <button
           type="button"
           onClick={onResetSearch}
-          className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border border-[#A67C37]/40 text-[#A67C37] hover:bg-[#A67C37]/10 transition-colors"
+          className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-[#E4D0AE] hover:bg-[#d8c199] text-[#382B29] transition-colors"
         >
           <LucideIcon name="RotateCcw" size={14} />
           <span>{lang === "ar" ? "إعادة ضبط البحث" : "Réinitialiser la recherche"}</span>
@@ -82,7 +69,7 @@ export function AtelierEmptyState({
         <button
           type="button"
           onClick={onAction}
-          className="mt-5 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-semibold bg-[#A67C37] hover:bg-[#8F682B] text-white transition-colors"
+          className="mt-5 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-semibold bg-[#64283E] hover:bg-[#4E1F30] text-[#F4EEE7] transition-colors"
         >
           <LucideIcon name="Plus" size={15} />
           <span>{lang === "ar" ? actionLabelAr : actionLabelFr}</span>

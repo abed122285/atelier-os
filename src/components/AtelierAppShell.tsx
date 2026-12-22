@@ -245,23 +245,17 @@ export default function AtelierAppShell() {
   return (
     <div
       dir={isAr ? "rtl" : "ltr"}
-      className={`min-h-screen flex flex-col md:flex-row ${
-        activeTab === "dashboard"
-          ? "bg-[var(--v14-canvas)] text-[var(--v14-ink)]"
-          : isDark
-            ? "bg-[#0B0B0D] text-[#F6F2EB]"
-            : "bg-[#FAF7F2] text-[#141210]"
-      }`}
+      className="min-h-screen flex flex-col md:flex-row bg-[var(--color-background)] text-[var(--color-text)]"
     >
       {mobileDrawerOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/70 md:hidden"
+          className="fixed inset-0 z-50 bg-[#1B0F14]/60 md:hidden"
           onClick={() => setMobileDrawerOpen(false)}
         />
       )}
 
       <aside
-        className={`fixed md:sticky top-0 z-50 h-screen flex flex-col bg-[#121110] text-[#F6F2EB] border-e border-[#262320] transition-transform shrink-0 ${
+        className={`fixed md:sticky top-0 z-50 h-screen flex flex-col bg-[#64283E] dark:bg-[#2E141F] text-[#F4EEE7] border-e border-[#B18B56]/25 transition-transform shrink-0 ${
           sidebarCollapsed ? "md:w-20" : "md:w-64 lg:w-72"
         } ${
           mobileDrawerOpen
@@ -271,16 +265,18 @@ export default function AtelierAppShell() {
               : "-translate-x-full md:translate-x-0"
         }`}
       >
-        <div className="p-4 border-b border-[#262320] flex items-center justify-between bg-[#09090B]">
+        <div className="p-4 border-b border-[#E4D0AE]/15 flex items-center justify-between bg-[#4E1F30]/60 dark:bg-[#241019]">
           <div className="flex items-center gap-3 overflow-hidden">
-            <div className="w-10 h-10 rounded-xl bg-[#161513] border border-[#D4AF37]/40 flex items-center justify-center shrink-0 overflow-hidden">
-              <img src="/assets/logo_afaf.webp" alt="AFAF EL ASSLI" className="w-8 h-8 object-contain" />
+            <div className="w-11 h-11 rounded-xl bg-[#4E1F30] dark:bg-[#2E141F] border border-[#B18B56]/45 flex items-center justify-center shrink-0 p-1.5 overflow-hidden">
+              <img src="/assets/logo_af_crest.webp" alt="AFAF EL ASLI" className="w-full h-full object-contain" />
             </div>
             {!sidebarCollapsed && (
               <div className="min-w-0">
-                <div className="text-sm font-bold tracking-wider text-[#D4AF37] truncate">AFAF EL ASSLI</div>
-                <div className="text-[11px] text-[#9E988E] truncate">
-                  {t("دار الأزياء الراقية • ATELIER OS", "Haute Couture • ATELIER OS")}
+                <div className="font-display text-base font-semibold tracking-[0.1em] text-[#F4EEE7] truncate">
+                  AFAF EL ASLI
+                </div>
+                <div className="text-[11px] text-[#E4D0AE] truncate">
+                  {t("دار عفاف الأصلي • ATELIER OS", "Haute Couture • ATELIER OS")}
                 </div>
               </div>
             )}
@@ -289,7 +285,7 @@ export default function AtelierAppShell() {
             type="button"
             aria-label={t("طي القائمة", "Réduire le menu")}
             onClick={() => setSidebarCollapsed((c) => !c)}
-            className="hidden md:flex w-8 h-8 items-center justify-center rounded-lg text-[#9E988E] hover:text-[#D4AF37] transition-colors"
+            className="hidden md:flex w-8 h-8 items-center justify-center rounded-lg text-[#E4D0AE]/80 hover:text-[#F4EEE7] hover:bg-white/10 transition-colors"
           >
             <LucideIcon name="Menu" size={17} />
           </button>
@@ -297,7 +293,7 @@ export default function AtelierAppShell() {
             type="button"
             aria-label={t("إغلاق القائمة", "Fermer le menu")}
             onClick={() => setMobileDrawerOpen(false)}
-            className="md:hidden w-9 h-9 flex items-center justify-center rounded-lg text-[#9E988E]"
+            className="md:hidden w-9 h-9 flex items-center justify-center rounded-lg text-[#E4D0AE]"
           >
             <LucideIcon name="X" size={18} />
           </button>
@@ -317,11 +313,15 @@ export default function AtelierAppShell() {
                 }}
                 className={`w-full min-h-[42px] flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium transition-colors ${
                   isActive
-                    ? "bg-[#D4AF37]/15 text-[#E8CD7A] border border-[#D4AF37]/35"
-                    : "text-[#C4BEB4] hover:bg-white/5 hover:text-white border border-transparent"
+                    ? "bg-[#E4D0AE] text-[#382B29] font-semibold"
+                    : "text-[#F4EEE7]/85 hover:bg-[#4E1F30]/65 hover:text-[#F4EEE7] border border-transparent"
                 }`}
               >
-                <LucideIcon name={item.icon} size={17} className={isActive ? "text-[#D4AF37]" : "text-[#8E887E]"} />
+                <LucideIcon
+                  name={item.icon}
+                  size={17}
+                  className={isActive ? "text-[#64283E]" : "text-[#E4D0AE]/80"}
+                />
                 {!sidebarCollapsed && <span className="truncate">{isAr ? item.ar : item.fr}</span>}
               </button>
             );
@@ -329,46 +329,38 @@ export default function AtelierAppShell() {
         </nav>
 
         {!sidebarCollapsed && (
-          <div className="p-3.5 border-t border-[#262320] bg-[#09090B]/90 text-[11px] text-[#9E988E] space-y-2">
+          <div className="p-3.5 border-t border-[#E4D0AE]/15 bg-[#4E1F30]/55 dark:bg-[#241019] text-[11px] text-[#F4EEE7]/80 space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="truncate font-semibold text-[#F6F2EB]">{authUser.fullName}</span>
-              <span className="px-1.5 py-0.5 rounded bg-[#D4AF37]/15 text-[#D4AF37] text-[10px] font-mono">
+              <span className="truncate font-semibold text-[#F4EEE7]">{authUser.fullName}</span>
+              <span className="px-2 py-0.5 rounded-full bg-[#E4D0AE] text-[#382B29] text-[10px] font-mono font-semibold">
                 {authUser.accountType === "OWNER" ? "OWNER" : authUser.roleCode}
               </span>
             </div>
             <div className="flex items-center justify-between">
               <span className="truncate">{syncLabel}</span>
-              <span className="font-mono text-[#D4AF37] tabular-nums">{kpis.currentDateIso}</span>
+              <span className="font-mono text-[#E4D0AE] tabular-nums">{kpis.currentDateIso}</span>
             </div>
           </div>
         )}
       </aside>
 
-      <div className="flex-1 flex flex-col min-w-0 pb-16 md:pb-0">
-        <header
-          className={`sticky top-0 z-30 border-b px-4 lg:px-6 py-3 flex flex-wrap items-center justify-between gap-3 ${
-            activeTab === "dashboard"
-              ? "bg-[var(--v14-card)]/95 border-[var(--v14-border)]"
-              : isDark
-                ? "bg-[#141315]/95 border-[#272529]"
-                : "bg-white/95 border-[#E8E0D2]"
-          }`}
-        >
+      <div className="flex-1 flex flex-col min-w-0 pb-20 md:pb-0">
+        <header className="sticky top-0 z-30 border-b border-[var(--v14-border)] bg-[var(--v14-card)]/95 px-4 lg:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <button
               type="button"
               aria-label={t("فتح القائمة", "Ouvrir le menu")}
               onClick={() => setMobileDrawerOpen(true)}
-              className="md:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl border border-[#A67C37]/30 text-[#A67C37]"
+              className="md:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl border border-[var(--v14-border)] text-[var(--color-text)] hover:bg-[var(--afa-champagne-soft)] transition-colors"
             >
               <LucideIcon name="Menu" size={20} />
             </button>
             <div>
-              <h1 className="text-base sm:text-lg font-bold flex items-center gap-2">
-                <LucideIcon name={activeNav.icon} size={19} className="text-[#A67C37]" />
+              <h1 className="text-base sm:text-lg font-bold flex items-center gap-2 text-[var(--color-text)]">
+                <LucideIcon name={activeNav.icon} size={18} className="text-[var(--accent)]" />
                 <BlurText text={isAr ? activeNav.ar : activeNav.fr} />
               </h1>
-              <p className="text-xs opacity-70 hidden sm:block">
+              <p className="text-xs text-[var(--v14-ink-muted)] hidden sm:block">
                 {state.workshop.name} — {state.workshop.city}
               </p>
             </div>
@@ -380,12 +372,12 @@ export default function AtelierAppShell() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t("بحث بالكود أو الاسم...", "Rechercher code, nom...")}
-              className="hidden sm:block px-3 py-2 rounded-xl text-xs border border-[#A67C37]/30 bg-transparent"
+              className="hidden sm:block px-3.5 py-2 rounded-xl text-xs border border-[var(--v14-border)] bg-[var(--color-background)] text-[var(--color-text)] placeholder:text-[var(--v14-ink-muted)]/75"
             />
             <button
               type="button"
               onClick={() => setLang(isAr ? "fr" : "ar")}
-              className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold border border-[#A67C37]/35 text-[#A67C37] flex items-center gap-1.5 transition-colors hover:bg-[#A67C37]/10"
+              className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold border border-[var(--v14-border)] bg-[var(--v14-card)] text-[var(--color-text)] flex items-center gap-1.5 transition-colors hover:bg-[var(--afa-champagne-soft)]"
             >
               <LucideIcon name="Languages" size={15} />
               <span>{isAr ? "FR" : "عربي"}</span>
@@ -394,7 +386,7 @@ export default function AtelierAppShell() {
               type="button"
               aria-label={isDark ? "Light mode" : "Dark mode"}
               onClick={() => setTheme(isDark ? "light" : "dark")}
-              className="min-w-[40px] min-h-[40px] px-2.5 py-2 rounded-xl text-xs border border-[#A67C37]/30 flex items-center justify-center transition-colors hover:bg-[#A67C37]/10"
+              className="min-w-[40px] min-h-[40px] px-2.5 py-2 rounded-xl text-xs border border-[var(--v14-border)] bg-[var(--v14-card)] text-[var(--color-text)] flex items-center justify-center transition-colors hover:bg-[var(--afa-champagne-soft)]"
             >
               <LucideIcon name={isDark ? "Sun" : "Moon"} size={16} />
             </button>
@@ -402,7 +394,7 @@ export default function AtelierAppShell() {
               <button
                 type="button"
                 onClick={() => setActiveTab("pos")}
-                className="min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#A67C37] hover:bg-[#8F682B] text-white flex items-center gap-1.5 transition-colors"
+                className="min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#64283E] hover:bg-[#4E1F30] text-[#F4EEE7] flex items-center gap-1.5 transition-colors"
               >
                 <LucideIcon name="ShoppingCart" size={15} />
                 <span className="hidden lg:inline">{t("نقطة البيع POS", "Vente POS")}</span>
@@ -411,7 +403,7 @@ export default function AtelierAppShell() {
             <button
               type="button"
               onClick={logout}
-              className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold border border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-500/10 transition-colors"
+              className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold border border-[var(--v14-alert)]/30 text-[var(--v14-alert)] hover:bg-[var(--v14-alert-soft)] transition-colors"
             >
               {t("خروج", "Quitter")}
             </button>
@@ -422,7 +414,7 @@ export default function AtelierAppShell() {
           {toastError && (
             <div
               role="alert"
-              className="rounded-xl border border-red-500/35 bg-red-500/10 px-4 py-3 text-xs font-medium text-red-700 dark:text-red-300 flex items-center justify-between gap-2"
+              className="rounded-xl border border-[var(--v14-alert)]/30 bg-[var(--v14-alert-soft)] px-4 py-3 text-xs font-medium text-[var(--v14-alert)] flex items-center justify-between gap-2"
             >
               <div className="flex items-center gap-2">
                 <LucideIcon name="AlertTriangle" size={15} />
@@ -530,7 +522,7 @@ export default function AtelierAppShell() {
                     {filteredFinished.map((fp: any) => (
                       <div
                         key={fp.id}
-                        className="p-4 rounded-2xl border border-[#A67C37]/25 flex items-center justify-between gap-3"
+                        className="p-4 rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] shadow-[var(--v14-shadow)] flex items-center justify-between gap-3"
                       >
                         <div className="flex items-center gap-3 min-w-0">
                           <img
@@ -539,18 +531,18 @@ export default function AtelierAppShell() {
                             className="w-12 h-12 rounded-xl object-cover shrink-0"
                           />
                           <div className="min-w-0">
-                            <div className="text-xs font-mono text-[#A67C37]">
+                            <div className="text-xs font-mono text-[var(--accent)]">
                               {fp.code} • {fp.stock} {t("متوفر", "dispo")}
                             </div>
-                            <div className="text-sm font-bold truncate">{isAr ? fp.nameAr : fp.nameFr}</div>
-                            <div className="text-xs font-mono tabular-nums">{formatDZD(fp.price, lang)}</div>
+                            <div className="text-sm font-bold truncate text-[var(--color-text)]">{isAr ? fp.nameAr : fp.nameFr}</div>
+                            <div className="text-xs font-mono tabular-nums text-[var(--v14-ink-muted)]">{formatDZD(fp.price, lang)}</div>
                           </div>
                         </div>
                         <button
                           type="button"
                           disabled={fp.stock <= 0}
                           onClick={() => addToPosCart(fp)}
-                          className="min-w-[44px] min-h-[44px] rounded-xl bg-[#A67C37] hover:bg-[#8F682B] text-white flex items-center justify-center disabled:opacity-40 shrink-0"
+                          className="min-w-[44px] min-h-[44px] rounded-xl bg-[#64283E] hover:bg-[#4E1F30] text-[#F4EEE7] flex items-center justify-center disabled:opacity-40 shrink-0 transition-colors"
                         >
                           <LucideIcon name="Plus" size={18} />
                         </button>
@@ -560,18 +552,18 @@ export default function AtelierAppShell() {
                 )}
               </div>
 
-              <div className="p-5 rounded-2xl border border-[#A67C37]/25 space-y-4">
-                <h2 className="text-sm font-bold">{t("سلة المبيعات POS", "Panier POS")}</h2>
+              <div className="p-5 rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] shadow-[var(--v14-shadow)] space-y-4">
+                <h2 className="text-sm font-bold text-[var(--color-text)]">{t("سلة المبيعات POS", "Panier POS")}</h2>
                 <div className="space-y-2.5 text-xs">
                   <div>
-                    <label htmlFor="pos-customer" className="block text-[11px] font-semibold mb-1 opacity-80">
+                    <label htmlFor="pos-customer" className="block text-[11px] font-semibold mb-1 text-[var(--v14-ink-muted)]">
                       {t("الزبونة", "Cliente")}
                     </label>
                     <select
                       id="pos-customer"
                       value={posCustomerId}
                       onChange={(e) => setPosCustomerId(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-[#A67C37]/30 bg-transparent"
+                      className="w-full px-3 py-2 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)] text-[var(--color-text)]"
                     >
                       <option value="">{t("زبونة عابرة (بدون ملف)", "Cliente de passage")}</option>
                       {state.customers.map((c: any) => (
@@ -583,14 +575,14 @@ export default function AtelierAppShell() {
                   </div>
 
                   <div>
-                    <label htmlFor="pos-method" className="block text-[11px] font-semibold mb-1 opacity-80">
+                    <label htmlFor="pos-method" className="block text-[11px] font-semibold mb-1 text-[var(--v14-ink-muted)]">
                       {t("طريقة الدفع", "Mode de paiement")}
                     </label>
                     <select
                       id="pos-method"
                       value={posMethod}
                       onChange={(e) => setPosMethod(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-[#A67C37]/30 bg-transparent"
+                      className="w-full px-3 py-2 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)] text-[var(--color-text)]"
                     >
                       <option value="CASH">{t("نقداً (Espèces)", "Espèces")}</option>
                       <option value="CIB">{t("بطاقة CIB", "Carte CIB")}</option>
@@ -600,7 +592,7 @@ export default function AtelierAppShell() {
                   </div>
 
                   <div>
-                    <label htmlFor="pos-discount" className="block text-[11px] font-semibold mb-1 opacity-80">
+                    <label htmlFor="pos-discount" className="block text-[11px] font-semibold mb-1 text-[var(--v14-ink-muted)]">
                       {t("التخفيض (د.ج)", "Remise (DZD)")}
                     </label>
                     <input
@@ -609,29 +601,29 @@ export default function AtelierAppShell() {
                       min={0}
                       value={posDiscount}
                       onChange={(e) => setPosDiscount(Math.max(0, Number(e.target.value) || 0))}
-                      className="w-full px-3 py-2 rounded-xl border border-[#A67C37]/30 bg-transparent tabular-nums"
+                      className="w-full px-3 py-2 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)] text-[var(--color-text)] tabular-nums"
                     />
                   </div>
                 </div>
 
-                <div className="divide-y divide-[#A67C37]/15 max-h-60 overflow-y-auto">
+                <div className="divide-y divide-[var(--v14-border-subtle)] max-h-60 overflow-y-auto">
                   {posCart.length === 0 ? (
-                    <p className="text-xs opacity-60 py-4 text-center">
+                    <p className="text-xs text-[var(--v14-ink-muted)] py-4 text-center">
                       {t("السلة فارغة — أضف قطعاً من القائمة.", "Panier vide.")}
                     </p>
                   ) : (
                     posCart.map((item) => (
                       <div key={item.variantId} className="py-2 flex items-center justify-between gap-2 text-xs">
                         <div className="min-w-0">
-                          <div className="font-semibold truncate">{isAr ? item.nameAr : item.nameFr}</div>
-                          <div className="opacity-70 font-mono tabular-nums">
+                          <div className="font-semibold truncate text-[var(--color-text)]">{isAr ? item.nameAr : item.nameFr}</div>
+                          <div className="text-[var(--v14-ink-muted)] font-mono tabular-nums">
                             {item.qty} × {formatDZD(item.unitPrice, lang)}
                           </div>
                         </div>
                         <button
                           type="button"
                           onClick={() => removeFromPosCart(item.variantId)}
-                          className="p-1.5 text-red-500 hover:bg-red-500/10 rounded-lg"
+                          className="p-1.5 text-[var(--v14-alert)] hover:bg-[var(--v14-alert-soft)] rounded-lg transition-colors"
                         >
                           <LucideIcon name="Trash2" size={14} />
                         </button>
@@ -640,12 +632,12 @@ export default function AtelierAppShell() {
                   )}
                 </div>
 
-                <div className="pt-3 border-t border-[#A67C37]/20 space-y-1.5 text-xs">
+                <div className="pt-3 border-t border-[var(--v14-border)] space-y-1.5 text-xs">
                   <div className="flex justify-between">
-                    <span className="opacity-70">{t("المجموع الفرعي", "Sous-total")}</span>
+                    <span className="text-[var(--v14-ink-muted)]">{t("المجموع الفرعي", "Sous-total")}</span>
                     <span className="font-mono tabular-nums">{formatDZD(posSubtotal, lang)}</span>
                   </div>
-                  <div className="flex justify-between font-bold text-sm text-[#A67C37]">
+                  <div className="flex justify-between font-bold text-sm text-[var(--accent)]">
                     <span>{t("الصافي للدفع", "Net à payer")}</span>
                     <span className="font-mono tabular-nums">{formatDZD(posNetTotal, lang)}</span>
                   </div>
@@ -655,7 +647,7 @@ export default function AtelierAppShell() {
                   type="button"
                   disabled={posCart.length === 0}
                   onClick={handleCheckoutPos}
-                  className="w-full py-2.5 rounded-xl bg-[#A67C37] hover:bg-[#8F682B] disabled:opacity-40 text-white text-xs font-bold transition-colors"
+                  className="w-full min-h-[44px] py-2.5 rounded-xl bg-[#64283E] hover:bg-[#4E1F30] disabled:opacity-40 text-[#F4EEE7] text-xs font-bold transition-colors"
                 >
                   {t("تأكيد البيع وإصدار الفاتورة", "Valider la vente & Facturer")}
                 </button>
@@ -723,6 +715,49 @@ export default function AtelierAppShell() {
           )}
         </main>
       </div>
+
+      {/* Mobile Bottom Navigation Bar (max 5 actions, fills pb-20 slot) */}
+      <nav
+        aria-label={t("التنقل السريع", "Navigation rapide")}
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[var(--v14-border)] bg-[var(--v14-card)]/95 px-2 py-1.5 flex items-center justify-around"
+      >
+        {(
+          [
+            { key: "dashboard", icon: "LayoutDashboard", ar: "الرئيسية", fr: "Accueil" },
+            { key: "inventory", icon: "Boxes", ar: "المخزون", fr: "Stock" },
+            { key: "production", icon: "Factory", ar: "الإنتاج", fr: "Prod." },
+            { key: "pos", icon: "ShoppingCart", ar: "البيع", fr: "POS" },
+          ] as Array<{ key: ModuleKey; icon: LucideIconName; ar: string; fr: string }>
+        )
+          .filter((item) => visibleNavItems.some((v) => v.key === item.key))
+          .map((item) => {
+            const isActive = activeTab === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                aria-current={isActive ? "page" : undefined}
+                onClick={() => setActiveTab(item.key)}
+                className={`min-w-[56px] min-h-[44px] px-2 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${
+                  isActive
+                    ? "bg-[#64283E] text-[#F4EEE7]"
+                    : "text-[var(--v14-ink-muted)] hover:text-[var(--color-text)]"
+                }`}
+              >
+                <LucideIcon name={item.icon} size={17} />
+                <span>{isAr ? item.ar : item.fr}</span>
+              </button>
+            );
+          })}
+        <button
+          type="button"
+          onClick={() => setMobileDrawerOpen(true)}
+          className="min-w-[56px] min-h-[44px] px-2 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-[var(--v14-ink-muted)] hover:text-[var(--color-text)] transition-colors"
+        >
+          <LucideIcon name="Menu" size={17} />
+          <span>{t("المزيد", "Plus")}</span>
+        </button>
+      </nav>
     </div>
   );
 }
