@@ -42,6 +42,7 @@ export function SmartMaterialModal({
   t,
   onCreateMaterial,
   onUpdateMaterial,
+  onCreatedIds,
   upsertColor,
   upsertCategory,
   deleteCategory,
@@ -54,7 +55,8 @@ export function SmartMaterialModal({
   lang: Language;
   t: (ar: string, fr: string) => string;
   onCreateMaterial: (m: any) => Promise<{ ok: boolean; data?: any } | void>;
-  onUpdateMaterial: (m: any) => Promise<{ ok: boolean; data?: any } | void>;
+  onUpdateMaterial?: (m: any) => Promise<{ ok: boolean; data?: any } | void>;
+  onCreatedIds?: (ids: string[]) => void;
   upsertColor?: (p: any) => Promise<{ ok: boolean; data?: any } | void>;
   upsertCategory?: (p: any) => Promise<{ ok: boolean; data?: any } | void>;
   deleteCategory?: (id: string) => Promise<{ ok: boolean; data?: any } | void>;
@@ -194,6 +196,7 @@ export function SmartMaterialModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    e.stopPropagation();
     const finalNameAr = nameAr.trim() || subType.trim();
     if (!finalNameAr) {
       setErrorMsg(t("يرجى كتابة اسم المادة أو اختيار نوعها.", "Veuillez saisir le nom ou choisir un type."));
@@ -232,6 +235,7 @@ export function SmartMaterialModal({
     try {
       const baseCode = code.trim().toUpperCase() || `${activeProfile.skuPrefix}-${Date.now().toString().slice(-4)}`;
       if (editing) {
+        if (!onUpdateMaterial) return;
         const res = await onUpdateMaterial({
           ...editing,
           code: baseCode,
@@ -249,6 +253,7 @@ export function SmartMaterialModal({
         if (res?.ok) onClose();
         else setErrorMsg(t("تعذر حفظ تعديلات المادة.", "Échec de mise à jour."));
       } else if (splitByColor && selectedColorCodes.length > 1) {
+        const createdIds: string[] = [];
         let okCount = 0;
         for (const cc of selectedColorCodes) {
           const cObj = colors.find((c) => c.code === cc);
@@ -269,10 +274,18 @@ export function SmartMaterialModal({
             location: location.trim() || "RACK-A1",
             description: buildDescription([cc]),
           });
-          if (res?.ok) okCount += 1;
+          if (res?.ok) {
+            okCount += 1;
+            const newId = res?.data?.result?.id;
+            if (typeof newId === "string" && newId) createdIds.push(newId);
+          }
         }
-        if (okCount > 0) onClose();
-        else setErrorMsg(t("تعذر إنشاء السجلات. تحقق من الكود.", "Impossible de créer les matières."));
+        if (okCount > 0) {
+          if (createdIds.length > 0 && onCreatedIds) onCreatedIds(createdIds);
+          onClose();
+        } else {
+          setErrorMsg(t("تعذر إنشاء السجلات. تحقق من الكود.", "Impossible de créer les matières."));
+        }
       } else {
         const res = await onCreateMaterial({
           code: baseCode,
@@ -290,8 +303,13 @@ export function SmartMaterialModal({
           location: location.trim() || "RACK-A1",
           description: buildDescription(selectedColorCodes),
         });
-        if (res?.ok) onClose();
-        else setErrorMsg(t("تعذر حفظ المادة. قد يكون الكود مكرراً.", "Impossible de créer cette matière."));
+        if (res?.ok) {
+          const newId = res?.data?.result?.id;
+          if (typeof newId === "string" && newId && onCreatedIds) onCreatedIds([newId]);
+          onClose();
+        } else {
+          setErrorMsg(t("تعذر حفظ المادة. قد يكون الكود مكرراً.", "Impossible de créer cette matière."));
+        }
       }
     } finally {
       setSaving(false);

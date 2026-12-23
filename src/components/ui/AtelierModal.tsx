@@ -14,6 +14,8 @@ interface AtelierModalProps {
   children: React.ReactNode;
 }
 
+const openModalStack: symbol[] = [];
+
 export function AtelierModal({
   open,
   onClose,
@@ -30,13 +32,19 @@ export function AtelierModal({
 
   useEffect(() => {
     if (!open) return;
+    const token = Symbol("atelier-modal");
+    openModalStack.push(token);
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && openModalStack[openModalStack.length - 1] === token) {
+        onClose();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => {
+      const idx = openModalStack.lastIndexOf(token);
+      if (idx !== -1) openModalStack.splice(idx, 1);
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKey);
     };

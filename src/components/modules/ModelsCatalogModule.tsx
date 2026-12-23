@@ -18,7 +18,14 @@ import { ModelImagesState, MultiAngleImageUploader } from "@/components/ui/Multi
 import { ProductQrModal } from "@/components/ui/ProductQrCard";
 import { InlineCategoryField } from "@/components/ui/InlineCategoryField";
 import { LuxuryColorPicker } from "@/components/ui/LuxuryColorPicker";
+import { SmartMaterialModal } from "@/components/ui/SmartMaterialModal";
 import { buildPublicProductUrl, generateQrDataUrl } from "@/lib/qr";
+import {
+  detectMaterialProfile,
+  MATERIAL_PROFILES,
+  MaterialProfileKey,
+  parseMaterialSpecs,
+} from "@/lib/materialSpecs";
 
 interface ModelsCatalogProps {
   state: any;
@@ -27,6 +34,7 @@ interface ModelsCatalogProps {
   addModel: (payload: any) => Promise<{ ok: boolean; data?: any } | void>;
   updateModel: (payload: any) => Promise<{ ok: boolean } | void>;
   archiveModel: (id: string) => Promise<{ ok: boolean } | void>;
+  addMaterial?: (payload: any) => Promise<{ ok: boolean; data?: any } | void>;
   upsertColor: (payload: any) => Promise<{ ok: boolean } | void>;
   upsertCategory?: (payload: any) => Promise<{ ok: boolean; data?: any } | void>;
   deleteCategory?: (id: string) => Promise<{ ok: boolean; data?: any } | void>;
@@ -49,6 +57,7 @@ export function ModelsCatalogView({
   addModel,
   updateModel,
   archiveModel,
+  addMaterial,
   upsertColor,
   upsertCategory,
   deleteCategory,
@@ -82,6 +91,8 @@ export function ModelsCatalogView({
   const [retailPrice, setRetailPrice] = useState(55000);
   const [images, setImages] = useState<ModelImagesState>(EMPTY_IMAGES);
   const [bomLines, setBomLines] = useState<Array<{ materialId: string; qtyPerUnit: number; wastePct: number }>>([]);
+  const [bomCategoryFilter, setBomCategoryFilter] = useState<"ALL" | MaterialProfileKey>("ALL");
+  const [quickMaterialOpen, setQuickMaterialOpen] = useState(false);
 
   // Variant matrix state
   const [selectedColorCodes, setSelectedColorCodes] = useState<string[]>([]);
@@ -95,6 +106,44 @@ export function ModelsCatalogView({
   const scaleNames = useMemo(() => {
     return Array.from(new Set(sizes.map((s) => s.scaleName)));
   }, [sizes]);
+
+  const getMaterialProfile = (m: any): MaterialProfileKey => {
+    const parsed = parseMaterialSpecs(m?.description);
+    if (parsed?.profile) return parsed.profile;
+    const cat = (state.categories || []).find((c: any) => c.id === m?.category);
+    return detectMaterialProfile(
+      `${cat?.nameAr || ""} ${cat?.nameFr || ""} ${cat?.code || ""} ${m?.nameAr || ""} ${m?.nameFr || ""}`
+    );
+  };
+
+  const getUnitLabel = (unitCode?: string) => {
+    const key = unitCode || "m";
+    const found = (state.units || []).find((u: any) => u.code === key);
+    return found ? (isAr ? found.nameAr : found.nameFr) : key;
+  };
+
+  const bomCountsByProfile = useMemo(() => {
+    const counts: Partial<Record<MaterialProfileKey, number>> = {};
+    for (const m of state.materials || []) {
+      const prof = getMaterialProfile(m);
+      counts[prof] = (counts[prof] || 0) + 1;
+    }
+    return counts;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.materials, state.categories]);
+
+  const filteredBomMaterials = useMemo(() => {
+    const allMats = state.materials || [];
+    if (bomCategoryFilter === "ALL") return allMats;
+    return allMats.filter((m: any) => getMaterialProfile(m) === bomCategoryFilter);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.materials, state.categories, bomCategoryFilter]);
+
+  const bomFilterTabs = useMemo(() => {
+    const core = MATERIAL_PROFILES.filter((p) => p.key !== "OTHER");
+    const hasOther = (bomCountsByProfile.OTHER || 0) > 0;
+    return hasOther ? MATERIAL_PROFILES : core;
+  }, [bomCountsByProfile]);
 
   const computeMaterialCost = (bom: Array<{ materialId: string; qtyPerUnit: number; wastePct: number }>) => {
     return (bom || []).reduce((sum, line) => {
@@ -117,6 +166,7 @@ export function ModelsCatalogView({
     setBomLines(
       state.materials[0] ? [{ materialId: state.materials[0].id, qtyPerUnit: 3.5, wastePct: 5 }] : []
     );
+    setBomCategoryFilter("ALL");
     setSelectedColorCodes(colors[0] ? [colors[0].code] : []);
     setSelectedSizeCodes(sizes.filter((s) => ["S", "M", "L"].includes(s.code)).map((s) => s.code));
     setMatrixRows([]);
@@ -597,85 +647,224 @@ export function ModelsCatalogView({
           {/* BOM Lines (Create mode) */}
           {!editingModel && (
             <div
-              className="rounded-2xl border p-4 space-y-3"
+              className="rounded-2xl border p-4 space-y-3.5"
               style={{ borderColor: "var(--border)", backgroundColor: "var(--surface-muted)" }}
             >
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-bold flex items-center gap-1.5">
-                  <LucideIcon name="Layers" size={14} />
+                  <LucideIcon name="Layers" size={15} className="text-[var(--accent)]" />
                   <span>{t("بطاقة المواد الخام (BOM)", "Nomenclature matières (BOM)")}</span>
                 </h3>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {addMaterial && (
+                    <button
+                      type="button"
+                      onClick={() => setQuickMaterialOpen(true)}
+                      className="min-h-[34px] px-3 py-1.5 rounded-xl bg-[#64283E] hover:bg-[#4E1F30] text-[#F4EEE7] text-[11px] font-semibold flex items-center gap-1 transition-colors"
+                    >
+                      <LucideIcon name="Plus" size={13} />
+                      <span>{t("مادة خام جديدة", "Nouvelle matière")}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const defaultMat = filteredBomMaterials[0] || state.materials[0];
+                      if (!defaultMat) {
+                        if (addMaterial) setQuickMaterialOpen(true);
+                        return;
+                      }
+                      setBomLines((prev) => [...prev, { materialId: defaultMat.id, qtyPerUnit: 1, wastePct: 5 }]);
+                    }}
+                    className="min-h-[34px] px-3 py-1.5 rounded-xl border text-[11px] font-semibold hover:bg-[var(--afa-champagne-soft)]/60 transition-colors"
+                    style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
+                  >
+                    + {t("سطر مادة", "Ligne matière")}
+                  </button>
+                </div>
+              </div>
+
+              {/* Quick Category Filter Chips */}
+              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t("تصفية المواد حسب الفئة", "Filtrer par catégorie")}>
                 <button
                   type="button"
-                  onClick={() => {
-                    if (!state.materials[0]) return;
-                    setBomLines((prev) => [...prev, { materialId: state.materials[0].id, qtyPerUnit: 1, wastePct: 5 }]);
-                  }}
-                  className="px-2.5 py-1 rounded-lg border text-[11px] font-semibold"
-                  style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
+                  aria-pressed={bomCategoryFilter === "ALL"}
+                  onClick={() => setBomCategoryFilter("ALL")}
+                  className={`px-3 py-1.5 rounded-full border text-[11px] font-semibold transition-colors ${
+                    bomCategoryFilter === "ALL"
+                      ? "bg-[#64283E] text-[#F4EEE7] border-[#64283E]"
+                      : "bg-[var(--v14-card)] text-[var(--color-text)] border-[var(--v14-border)] hover:bg-[var(--afa-champagne-soft)]/60"
+                  }`}
                 >
-                  + {t("سطر مادة", "Ligne matière")}
+                  {t("الكل", "Tout")}
+                  {(state.materials || []).length > 0 && (
+                    <span className="ms-1.5 font-mono text-[10px] opacity-80">{(state.materials || []).length}</span>
+                  )}
                 </button>
+                {bomFilterTabs.map((prof) => {
+                  const active = bomCategoryFilter === prof.key;
+                  const count = bomCountsByProfile[prof.key] || 0;
+                  return (
+                    <button
+                      key={prof.key}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setBomCategoryFilter(prof.key)}
+                      className={`px-3 py-1.5 rounded-full border text-[11px] font-semibold transition-colors ${
+                        active
+                          ? "bg-[#64283E] text-[#F4EEE7] border-[#64283E]"
+                          : "bg-[var(--v14-card)] text-[var(--color-text)] border-[var(--v14-border)] hover:bg-[var(--afa-champagne-soft)]/60"
+                      }`}
+                    >
+                      {isAr ? prof.ar : prof.fr}
+                      {count > 0 && <span className="ms-1.5 font-mono text-[10px] opacity-80">{count}</span>}
+                    </button>
+                  );
+                })}
               </div>
-              {bomLines.length === 0 ? (
-                <p className="text-[11px] text-amber-600">
+
+              {bomCategoryFilter !== "ALL" && filteredBomMaterials.length === 0 && (
+                <p className="text-[11px] text-[var(--text-secondary)]">
                   {t(
-                    "أضف مادة خام واحدة على الأقل في قسم المخزون أولاً.",
-                    "Ajoutez d'abord au moins une matière première dans Stock."
+                    "لا توجد مواد مسجّلة في هذه الفئة بعد — اضغط «+ مادة خام جديدة» لإضافتها مباشرة.",
+                    "Aucune matière dans cette catégorie — cliquez sur « Nouvelle matière »."
+                  )}
+                </p>
+              )}
+
+              {(state.materials || []).length === 0 ? (
+                <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-4 text-center space-y-2">
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    {t(
+                      "لا توجد مواد خام في المخزون بعد. أضف أول مادة مباشرة دون مغادرة الصفحة.",
+                      "Aucune matière première enregistrée. Ajoutez-en une directement ici."
+                    )}
+                  </p>
+                  {addMaterial && (
+                    <button
+                      type="button"
+                      onClick={() => setQuickMaterialOpen(true)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#64283E] hover:bg-[#4E1F30] text-[#F4EEE7] text-[11px] font-semibold transition-colors"
+                    >
+                      <LucideIcon name="Plus" size={13} />
+                      <span>{t("مادة خام جديدة", "Nouvelle matière")}</span>
+                    </button>
+                  )}
+                </div>
+              ) : bomLines.length === 0 ? (
+                <p className="text-[11px] text-[var(--text-secondary)]">
+                  {t(
+                    "اضغط «+ سطر مادة» لإضافة مادة خام لهذا الموديل.",
+                    "Cliquez sur « + Ligne matière » pour associer une matière à ce modèle."
                   )}
                 </p>
               ) : (
-                <div className="space-y-2">
-                  {bomLines.map((line, idx) => (
-                    <div key={idx} className="grid grid-cols-12 gap-2 items-center">
-                      <select
-                        value={line.materialId}
-                        onChange={(e) =>
-                          setBomLines((prev) => prev.map((x, i) => (i === idx ? { ...x, materialId: e.target.value } : x)))
-                        }
-                        className="col-span-6 px-2.5 py-1.5 rounded-lg border bg-transparent"
+                <div className="space-y-2.5">
+                  {bomLines.map((line, idx) => {
+                    const selectedMat = (state.materials || []).find((m: any) => m.id === line.materialId);
+                    const unitLabel = getUnitLabel(selectedMat?.unit);
+                    const selectOptions =
+                      selectedMat && !filteredBomMaterials.some((m: any) => m.id === selectedMat.id)
+                        ? [selectedMat, ...filteredBomMaterials]
+                        : filteredBomMaterials.length > 0
+                          ? filteredBomMaterials
+                          : state.materials || [];
+
+                    return (
+                      <div
+                        key={idx}
+                        className="rounded-xl border p-3 grid grid-cols-12 gap-2.5 items-end"
                         style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
                       >
-                        {state.materials.map((m: any) => (
-                          <option key={m.id} value={m.id}>
-                            {isAr ? m.nameAr : m.nameFr} ({m.code})
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min={0.01}
-                        value={line.qtyPerUnit}
-                        onChange={(e) =>
-                          setBomLines((prev) => prev.map((x, i) => (i === idx ? { ...x, qtyPerUnit: Number(e.target.value) } : x)))
-                        }
-                        placeholder={t("الكمية", "Qté")}
-                        className="col-span-3 px-2 py-1.5 rounded-lg border font-mono tabular-nums"
-                        style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
-                      />
-                      <input
-                        type="number"
-                        min={0}
-                        max={100}
-                        value={line.wastePct}
-                        onChange={(e) =>
-                          setBomLines((prev) => prev.map((x, i) => (i === idx ? { ...x, wastePct: Number(e.target.value) } : x)))
-                        }
-                        placeholder={t("هدر %", "Perte %")}
-                        className="col-span-2 px-2 py-1.5 rounded-lg border font-mono tabular-nums"
-                        style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setBomLines((prev) => prev.filter((_, i) => i !== idx))}
-                        className="col-span-1 flex justify-center text-red-500 p-1"
-                        aria-label="Remove BOM line"
-                      >
-                        <LucideIcon name="Trash2" size={14} />
-                      </button>
-                    </div>
-                  ))}
+                        <div className="col-span-12 sm:col-span-6">
+                          <label
+                            htmlFor={`bom-mat-${idx}`}
+                            className="block text-[11px] font-semibold mb-1"
+                            style={{ color: "var(--text-secondary)" }}
+                          >
+                            {t("المادة الخام", "Matière première")}
+                          </label>
+                          <select
+                            id={`bom-mat-${idx}`}
+                            value={line.materialId}
+                            onChange={(e) =>
+                              setBomLines((prev) =>
+                                prev.map((x, i) => (i === idx ? { ...x, materialId: e.target.value } : x))
+                              )
+                            }
+                            className="w-full min-h-[40px] px-3 py-2 rounded-lg border text-xs"
+                            style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
+                          >
+                            {selectOptions.map((m: any) => (
+                              <option key={m.id} value={m.id}>
+                                {isAr ? m.nameAr : m.nameFr} ({getUnitLabel(m.unit)})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="col-span-5 sm:col-span-3">
+                          <label
+                            htmlFor={`bom-qty-${idx}`}
+                            className="block text-[11px] font-semibold mb-1"
+                            style={{ color: "var(--text-secondary)" }}
+                          >
+                            {t(`الكمية (${unitLabel})`, `Qté (${unitLabel})`)}
+                          </label>
+                          <input
+                            id={`bom-qty-${idx}`}
+                            type="number"
+                            step="0.01"
+                            min={0.01}
+                            value={line.qtyPerUnit}
+                            onChange={(e) =>
+                              setBomLines((prev) =>
+                                prev.map((x, i) => (i === idx ? { ...x, qtyPerUnit: Number(e.target.value) } : x))
+                              )
+                            }
+                            className="w-full min-h-[40px] px-2.5 py-2 rounded-lg border font-mono tabular-nums text-xs"
+                            style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
+                          />
+                        </div>
+
+                        <div className="col-span-5 sm:col-span-2">
+                          <label
+                            htmlFor={`bom-waste-${idx}`}
+                            className="block text-[11px] font-semibold mb-1"
+                            style={{ color: "var(--text-secondary)" }}
+                          >
+                            {t("نسبة الهدر %", "Perte %")}
+                          </label>
+                          <input
+                            id={`bom-waste-${idx}`}
+                            type="number"
+                            min={0}
+                            max={100}
+                            value={line.wastePct}
+                            onChange={(e) =>
+                              setBomLines((prev) =>
+                                prev.map((x, i) => (i === idx ? { ...x, wastePct: Number(e.target.value) } : x))
+                              )
+                            }
+                            className="w-full min-h-[40px] px-2.5 py-2 rounded-lg border font-mono tabular-nums text-xs"
+                            style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
+                          />
+                        </div>
+
+                        <div className="col-span-2 sm:col-span-1">
+                          <button
+                            type="button"
+                            onClick={() => setBomLines((prev) => prev.filter((_, i) => i !== idx))}
+                            className="min-h-[40px] w-full rounded-lg border border-red-500/25 text-red-500 hover:bg-red-500/10 flex items-center justify-center transition-colors"
+                            aria-label={t("حذف سطر المادة", "Supprimer la ligne")}
+                            title={t("حذف", "Supprimer")}
+                          >
+                            <LucideIcon name="Trash2" size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1163,6 +1352,31 @@ export function ModelsCatalogView({
           widthMm={state.workshop.barcodeWidthMm || 50}
           heightMm={state.workshop.barcodeHeightMm || 35}
           isAr={isAr}
+        />
+      )}
+      {addMaterial && (
+        <SmartMaterialModal
+          open={quickMaterialOpen}
+          onClose={() => setQuickMaterialOpen(false)}
+          editing={null}
+          state={state}
+          lang={lang}
+          t={t}
+          onCreateMaterial={addMaterial}
+          onCreatedIds={(ids) => {
+            setBomCategoryFilter("ALL");
+            setBomLines((prev) => {
+              const existing = new Set(prev.map((l) => l.materialId));
+              const additions = ids
+                .filter((id) => !existing.has(id))
+                .map((materialId) => ({ materialId, qtyPerUnit: 1, wastePct: 5 }));
+              return additions.length > 0 ? [...prev, ...additions] : prev;
+            });
+          }}
+          upsertColor={upsertColor}
+          upsertCategory={upsertCategory}
+          deleteCategory={deleteCategory}
+          canManageCategories={canManageCategories}
         />
       )}
     </div>

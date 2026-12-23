@@ -74,14 +74,18 @@ export const MODEL_IMAGE_SLOTS = [
 export type ModelImageSlotKey = (typeof MODEL_IMAGE_SLOTS)[number]["key"];
 
 export const DEFAULT_ATELIER_COLORS: AtelierColor[] = [
-  { id: "default-blk", code: "BLK", nameAr: "أسود ملكي", nameFr: "Noir Royal", hexCode: "#141210", isActive: true, sortOrder: 1 },
-  { id: "default-ivr", code: "IVR", nameAr: "عاجي فاخر", nameFr: "Ivoire", hexCode: "#F5F0E6", isActive: true, sortOrder: 2 },
-  { id: "default-gld", code: "GLD", nameAr: "ذهبي شامبانيا", nameFr: "Or Champagne", hexCode: "#D4AF37", isActive: true, sortOrder: 3 },
-  { id: "default-brz", code: "BRZ", nameAr: "برونزي عتيق", nameFr: "Bronze Antique", hexCode: "#A67C37", isActive: true, sortOrder: 4 },
-  { id: "default-emr", code: "EMR", nameAr: "زمردي داكن", nameFr: "Émeraude", hexCode: "#0F4C3A", isActive: true, sortOrder: 5 },
-  { id: "default-brg", code: "BRG", nameAr: "عنابي مخملي", nameFr: "Bordeaux", hexCode: "#6B1D2E", isActive: true, sortOrder: 6 },
-  { id: "default-nvy", code: "NVY", nameAr: "كحلي ليلي", nameFr: "Bleu Nuit", hexCode: "#1B2A4A", isActive: true, sortOrder: 7 },
-  { id: "default-snd", code: "SND", nameAr: "بيج رملي", nameFr: "Sable / Beige", hexCode: "#C9B79C", isActive: true, sortOrder: 8 },
+  { id: "default-blk", code: "BLK", nameAr: "أسود", nameFr: "Noir", hexCode: "#161515", isActive: true, sortOrder: 1 },
+  { id: "default-ivr", code: "IVR", nameAr: "أبيض عاجي", nameFr: "Ivoire", hexCode: "#F3EDE2", isActive: true, sortOrder: 2 },
+  { id: "default-bge", code: "BGE", nameAr: "بيج رملي", nameFr: "Beige Sable", hexCode: "#CDB79E", isActive: true, sortOrder: 3 },
+  { id: "default-brn", code: "BRN", nameAr: "بني شوكولاتة", nameFr: "Marron Chocolat", hexCode: "#5A392B", isActive: true, sortOrder: 4 },
+  { id: "default-win", code: "WIN", nameAr: "عنابي / قرونا", nameFr: "Bordeaux / Grenat", hexCode: "#64283E", isActive: true, sortOrder: 5 },
+  { id: "default-kak", code: "KAK", nameAr: "أخضر عسكري", nameFr: "Vert Kaki", hexCode: "#4E5A3E", isActive: true, sortOrder: 6 },
+  { id: "default-nvy", code: "NVY", nameAr: "كحلي ليلي", nameFr: "Bleu Nuit", hexCode: "#1D2D4C", isActive: true, sortOrder: 7 },
+  { id: "default-gry", code: "GRY", nameAr: "رمادي أنثراسيت", nameFr: "Gris Anthracite", hexCode: "#6E7176", isActive: true, sortOrder: 8 },
+  { id: "default-ros", code: "ROS", nameAr: "وردي بودري", nameFr: "Rose Poudré", hexCode: "#C9929B", isActive: true, sortOrder: 9 },
+  { id: "default-brq", code: "BRQ", nameAr: "بريك / تيراكوتا", nameFr: "Brique / Terracotta", hexCode: "#A85442", isActive: true, sortOrder: 10 },
+  { id: "default-emr", code: "EMR", nameAr: "أخضر زمردي", nameFr: "Vert Émeraude", hexCode: "#1D4D4A", isActive: true, sortOrder: 11 },
+  { id: "default-plm", code: "PLM", nameAr: "برقوقي / موف", nameFr: "Prune", hexCode: "#4F2B42", isActive: true, sortOrder: 12 },
 ];
 
 export const DEFAULT_ATELIER_SIZES: AtelierSize[] = [

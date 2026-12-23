@@ -5,19 +5,19 @@ import { AtelierColor } from "@/lib/catalog";
 import { Language } from "@/context/AtelierStoreContext";
 import { LucideIcon } from "@/components/icons/LucideIcons";
 
-const COUTURE_PRESETS: Array<{ code: string; ar: string; fr: string; hex: string }> = [
-  { code: "WINE", ar: "خمري أتيليه", fr: "Bordeaux Atelier", hex: "#64283E" },
-  { code: "CHMP", ar: "شامبانيا ناعم", fr: "Champagne", hex: "#E4D0AE" },
-  { code: "PRL", ar: "لؤلؤي دافئ", fr: "Perle", hex: "#F4EEE7" },
-  { code: "TAUP", ar: "تاوب رمادي", fr: "Taupe", hex: "#C5B2A7" },
-  { code: "ESPR", ar: "إسبريسو داكن", fr: "Espresso", hex: "#382B29" },
-  { code: "AGLD", ar: "ذهبي معتّق", fr: "Or Antique", hex: "#B18B56" },
-  { code: "OLV", ar: "زيتوني فاخر", fr: "Olive", hex: "#556B4F" },
-  { code: "SAGE", ar: "أخضر مريمي", fr: "Sauge", hex: "#8A9A86" },
-  { code: "ROSE", ar: "وردي عتيق", fr: "Vieux Rose", hex: "#C9929B" },
-  { code: "PLUM", ar: "برقوقي عميق", fr: "Prune", hex: "#4A233A" },
-  { code: "PTRL", ar: "أزرق بترولي", fr: "Pétrole", hex: "#1E4959" },
-  { code: "TERR", ar: "تيراكوتا", fr: "Terracotta", hex: "#A85B48" },
+const PRADA_COLOR_PRESETS: Array<{ code: string; ar: string; fr: string; hex: string }> = [
+  { code: "BLK", ar: "أسود", fr: "Noir", hex: "#161515" },
+  { code: "IVR", ar: "أبيض عاجي", fr: "Ivoire", hex: "#F3EDE2" },
+  { code: "BGE", ar: "بيج رملي", fr: "Beige Sable", hex: "#CDB79E" },
+  { code: "BRN", ar: "بني شوكولاتة", fr: "Marron Chocolat", hex: "#5A392B" },
+  { code: "WIN", ar: "عنابي / قرونا", fr: "Bordeaux / Grenat", hex: "#64283E" },
+  { code: "KAK", ar: "أخضر عسكري", fr: "Vert Kaki", hex: "#4E5A3E" },
+  { code: "NVY", ar: "كحلي ليلي", fr: "Bleu Nuit", hex: "#1D2D4C" },
+  { code: "GRY", ar: "رمادي أنثراسيت", fr: "Gris Anthracite", hex: "#6E7176" },
+  { code: "ROS", ar: "وردي بودري", fr: "Rose Poudré", hex: "#C9929B" },
+  { code: "BRQ", ar: "بريك / تيراكوتا", fr: "Brique / Terracotta", hex: "#A85442" },
+  { code: "EMR", ar: "أخضر زمردي", fr: "Vert Émeraude", hex: "#1D4D4A" },
+  { code: "PLM", ar: "برقوقي / موف", fr: "Prune", hex: "#4F2B42" },
 ];
 
 function isLightHex(hex: string): boolean {
@@ -245,10 +245,10 @@ export function LuxuryColorPicker({
           {drawerMode === "add" && (
             <div className="space-y-1.5">
               <span className="text-[10px] font-medium text-[var(--v14-ink-muted)] block">
-                {t("درجات أزياء راقية جاهزة (نقرة واحدة):", "Nuances couture prêtes :")}
+                {t("درجات قماش برادا الجاهزة (نقرة واحدة):", "Nuances tissu Prada prêtes :")}
               </span>
               <div className="flex flex-wrap gap-2">
-                {COUTURE_PRESETS.map((preset) => {
+                {PRADA_COLOR_PRESETS.map((preset) => {
                   const chosen = form.hexCode.toUpperCase() === preset.hex.toUpperCase();
                   return (
                     <button
@@ -380,7 +380,7 @@ export function LuxuryColorPicker({
       )}
 
       {/* Visual Color Swatch Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
         {filteredColors.map((c) => {
           const active = selectedCodes.includes(c.code);
           const lightSwatch = isLightHex(c.hexCode);
@@ -390,54 +390,56 @@ export function LuxuryColorPicker({
               type="button"
               aria-pressed={active}
               onClick={() => toggleColor(c.code)}
-              className={`group/swatch relative min-h-[54px] p-2.5 rounded-2xl border flex items-center gap-2.5 text-start transition-colors ${
+              className={`group/swatch relative min-h-[96px] p-3 rounded-2xl border flex flex-col justify-between gap-2.5 text-start transition-colors ${
                 active
                   ? "border-[#64283E] bg-[#64283E]/[0.08] ring-1 ring-[#64283E]/40"
                   : "border-[var(--v14-border)] bg-[var(--v14-card)] hover:bg-[var(--afa-champagne-soft)]/50"
               }`}
             >
-              <span
-                className="w-9 h-9 rounded-full border shrink-0 flex items-center justify-center shadow-inner"
-                style={{
-                  backgroundColor: c.hexCode,
-                  borderColor: lightSwatch ? "rgba(56, 43, 41, 0.25)" : "rgba(255, 255, 255, 0.25)",
-                }}
-              >
-                {active && (
-                  <LucideIcon
-                    name="Check"
-                    size={16}
-                    className={lightSwatch ? "text-[#382B29]" : "text-[#FFFDFB]"}
-                  />
-                )}
-              </span>
+              <div className="flex items-start justify-between gap-2 w-full">
+                <span
+                  className="w-9 h-9 rounded-full border shrink-0 flex items-center justify-center shadow-inner"
+                  style={{
+                    backgroundColor: c.hexCode,
+                    borderColor: lightSwatch ? "rgba(56, 43, 41, 0.25)" : "rgba(255, 255, 255, 0.25)",
+                  }}
+                >
+                  {active && (
+                    <LucideIcon
+                      name="Check"
+                      size={16}
+                      className={lightSwatch ? "text-[#382B29]" : "text-[#FFFDFB]"}
+                    />
+                  )}
+                </span>
 
-              <div className="min-w-0 flex-1">
-                <div className="text-xs font-bold truncate text-[var(--color-text)]">
+                {onUpsertColor && (
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    onClick={(e) => openEdit(c, e)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        openEdit(c, e as unknown as React.MouseEvent);
+                      }
+                    }}
+                    title={t("تعديل اللون", "Modifier")}
+                    className="p-1.5 rounded-lg opacity-70 hover:opacity-100 hover:bg-black/5 shrink-0 transition-opacity"
+                  >
+                    <LucideIcon name="Pencil" size={12} />
+                  </span>
+                )}
+              </div>
+
+              <div className="w-full min-w-0 space-y-0.5">
+                <div className="text-xs font-bold leading-snug whitespace-normal break-words text-[var(--color-text)]">
                   {isAr ? c.nameAr : c.nameFr}
                 </div>
-                <div className="text-[10px] font-mono text-[var(--v14-ink-muted)] truncate">
+                <div dir="ltr" className="text-[10px] font-mono text-[var(--v14-ink-muted)] inline-block">
                   {c.hexCode.toUpperCase()}
                 </div>
               </div>
-
-              {onUpsertColor && (
-                <span
-                  role="button"
-                  tabIndex={0}
-                  onClick={(e) => openEdit(c, e)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      openEdit(c, e as unknown as React.MouseEvent);
-                    }
-                  }}
-                  title={t("تعديل اللون", "Modifier")}
-                  className="p-1 rounded-lg opacity-60 hover:opacity-100 hover:bg-black/5 shrink-0 transition-opacity"
-                >
-                  <LucideIcon name="Pencil" size={12} />
-                </span>
-              )}
             </button>
           );
         })}

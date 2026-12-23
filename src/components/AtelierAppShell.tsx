@@ -595,6 +595,7 @@ export default function AtelierAppShell() {
               addModel={addModel}
               updateModel={updateModel}
               archiveModel={archiveModel}
+              addMaterial={addMaterial}
               upsertColor={upsertColor}
               upsertCategory={upsertCategory}
               deleteCategory={deleteCategory}
