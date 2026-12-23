@@ -164,6 +164,8 @@ export interface InvoiceItemRecord {
   invoiceNumber?: string;
   customerId: string;
   date: string;
+  dueDate?: string;
+  notes?: string;
   subtotal: number;
   discount: number;
   total: number;
@@ -180,6 +182,7 @@ export interface InvoiceItemRecord {
     color: string;
     qty: number;
     unitPrice: number;
+    lineDiscount?: number;
   }>;
 }
 
@@ -598,6 +601,8 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
                 invoiceNumber: inv.invoice_number,
                 customerId: inv.customer_id || "",
                 date: inv.issue_date || getAlgiersDateIso(),
+                dueDate: inv.due_date || inv.issue_date || getAlgiersDateIso(),
+                notes: inv.notes || "",
                 subtotal: Number(inv.subtotal ?? 0),
                 discount: Number(inv.discount_amount ?? 0),
                 total: Number(inv.total_amount ?? 0),
@@ -615,6 +620,7 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
                       color: it.snapshot_color || "",
                       qty: Number(it.quantity ?? 1),
                       unitPrice: Number(it.unit_price ?? 0),
+                      lineDiscount: Number(it.discount_amount ?? 0),
                     }))
                   : [],
                 };
@@ -940,18 +946,21 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
     discount: number;
     paidAmount: number;
     method: string;
+    dueDate?: string;
+    notes?: string;
   }) =>
     dispatchMutation("CREATE_POS_SALE", {
       customerId: saleInput.customerId || "WALKIN",
       paymentMethod: saleInput.method || "CASH",
       orderDiscountAmount: Number(saleInput.discount) || 0,
       amountReceived: Number(saleInput.paidAmount) || 0,
-      dueDate: getAlgiersDateIso(),
+      dueDate: saleInput.dueDate || getAlgiersDateIso(),
+      notes: saleInput.notes?.trim() || undefined,
       idempotencyKey: makeIdempotencyKey("sale"),
       items: saleInput.items.map((it) => ({
         finishedProductId: it.variantId,
         quantity: it.qty,
-        lineDiscount: 0,
+        lineDiscount: Math.max(0, Number(it.lineDiscount) || 0),
       })),
     });
 

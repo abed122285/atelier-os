@@ -16,6 +16,10 @@ import {
 import { AuthUserSession, formatDZD, Language } from "@/context/AtelierStoreContext";
 import { LucideIcon } from "@/components/icons/LucideIcons";
 import { ProductQrThumb } from "@/components/ui/ProductQrCard";
+import { AtelierModal } from "@/components/ui/AtelierModal";
+import { getPaymentMethodLabel, InvoiceBuilderModal } from "@/components/ui/InvoiceBuilderModal";
+import { openPrintableInvoice } from "@/lib/catalog";
+import { buildPublicProductUrl, generateQrDataUrl } from "@/lib/qr";
 
 interface CommercialSharedProps {
   state: any;
@@ -69,6 +73,8 @@ export function InvoicesView({
   setPrintFormat,
   onCancelSale,
   onUpdateSaleNotes,
+  onCreateSale,
+  onAddCustomer,
 }: CommercialSharedProps & {
   previewInvoiceId: string | null;
   setPreviewInvoiceId: (id: string | null) => void;
@@ -76,183 +82,537 @@ export function InvoicesView({
   setPrintFormat: (fmt: "a4" | "thermal") => void;
   onCancelSale?: (saleId: string) => Promise<{ ok: boolean } | void>;
   onUpdateSaleNotes?: (saleId: string, notes: string) => Promise<{ ok: boolean } | void>;
+  onCreateSale?: (payload: any) => Promise<{ ok: boolean; data?: any } | void>;
+  onAddCustomer?: (cust: { name: string; city: string; phone: string }) => Promise<{ ok: boolean; data?: any } | void>;
 }) {
   const isAr = lang === "ar";
   const previewInv = state.invoices.find((i: any) => i.id === previewInvoiceId);
   const [editNoteTarget, setEditNoteTarget] = useState<{ saleId: string; code: string } | null>(null);
   const [noteText, setNoteText] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [builderOpen, setBuilderOpen] = useState(false);
+  const [searchInv, setSearchInv] = useState("");
+
+  const getCustomerDisplay = (custId: string) => {
+    const found = (state.customers || []).find((c: any) => c.id === custId);
+    if (found) return found;
+    return null;
+  };
+
+  const resolveModelCodeForItem = (it: any): string => {
+    if (!it) return "";
+    const fp = (state.finishedProducts || []).find((x: any) => x.id === it.variantId || x.code === it.code);
+    if (fp?.modelCode) return fp.modelCode;
+    const mod = (state.models || []).find((m: any) => m.id === fp?.modelId);
+    return mod?.code || it.code || "";
+  };
+
+  const filteredInvoices = useMemo(() => {
+    const q = searchInv.trim().toLowerCase();
+    if (!q) return state.invoices || [];
+    return (state.invoices || []).filter((inv: any) => {
+      const cust = getCustomerDisplay(inv.customerId);
+      return (
+        String(inv.invoiceNumber || inv.id || "").toLowerCase().includes(q) ||
+        String(cust?.name || "").toLowerCase().includes(q) ||
+        String(cust?.phone || "").toLowerCase().includes(q) ||
+        (inv.items || []).some(
+          (it: any) =>
+            String(it.nameAr || "").toLowerCase().includes(q) ||
+            String(it.nameFr || "").toLowerCase().includes(q) ||
+            String(it.code || "").toLowerCase().includes(q)
+        )
+      );
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.invoices, state.customers, searchInv]);
+
+  const handlePrintInvoice = async (inv: any) => {
+    const cust = getCustomerDisplay(inv.customerId);
+    const pill = getStatusPill(inv.status, t);
+    const firstModelCode = resolveModelCodeForItem(inv.items?.[0]) || inv.invoiceNumber || inv.id;
+    const qrDataUrl = await generateQrDataUrl(buildPublicProductUrl(firstModelCode), { size: 180, margin: 1 });
+    const remaining = Math.max(0, Number(inv.total || 0) - Number(inv.paid || 0));
+
+    openPrintableInvoice({
+      format: printFormat,
+      lang,
+      logoUrl: state.workshop.logoUrl || "/assets/logo_af_crest.webp",
+      houseNameAr: state.workshop.nameAr || state.workshop.name || "دار عفاف الأصلي للأزياء الراقية",
+      houseNameFr: state.workshop.nameFr || "Maison AFAF EL ASLI",
+      address: isAr ? state.workshop.addressAr || state.workshop.address : state.workshop.addressFr || state.workshop.address,
+      phone: state.workshop.phone || "",
+      taxIds: {
+        nif: state.workshop.taxIdNif || state.workshop.taxId || "",
+        nis: state.workshop.taxIdNis || "",
+        rc: state.workshop.rcNumber || "",
+        ai: state.workshop.taxIdAi || "",
+      },
+      invoiceNumber: inv.invoiceNumber || inv.id,
+      issueDate: inv.date || "",
+      dueDate: inv.dueDate || "",
+      statusLabel: pill.label,
+      paymentMethodLabel: getPaymentMethodLabel(inv.method, isAr),
+      customerName: cust?.name || t("زبونة عابرة (بدون ملف)", "Cliente de passage"),
+      customerPhone: cust?.phone || "",
+      customerCity: cust?.city || "",
+      items: (inv.items || []).map((it: any) => {
+        const lineDisc = Math.max(0, Number(it.lineDiscount || 0));
+        const lineTotal = Math.max(0, Number(it.unitPrice || 0) * Number(it.qty || 1) - lineDisc);
+        return {
+          name: isAr ? it.nameAr : it.nameFr,
+          sku: it.code || "",
+          color: it.color || "",
+          size: it.size || "",
+          qty: Number(it.qty || 1),
+          unitPrice: formatDZD(Number(it.unitPrice || 0), lang),
+          lineDiscount: lineDisc > 0 ? formatDZD(lineDisc, lang) : undefined,
+          lineTotal: formatDZD(lineTotal, lang),
+        };
+      }),
+      subtotal: formatDZD(Number(inv.subtotal || inv.total || 0), lang),
+      discount: Number(inv.discount || 0) > 0 ? formatDZD(Number(inv.discount || 0), lang) : undefined,
+      total: formatDZD(Number(inv.total || 0), lang),
+      paid: formatDZD(Number(inv.paid || 0), lang),
+      remaining: formatDZD(remaining, lang),
+      notes: inv.notes || undefined,
+      footer: isAr ? state.workshop.invoiceFooterAr : state.workshop.invoiceFooterFr,
+      qrDataUrl,
+    });
+  };
+
+  const previewCustomer = previewInv ? getCustomerDisplay(previewInv.customerId) : null;
+  const previewQrCode = previewInv
+    ? resolveModelCodeForItem(previewInv.items?.[0]) || previewInv.invoiceNumber || previewInv.id
+    : "";
 
   return (
     <div className="space-y-4">
-      <div className="rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] shadow-[var(--v14-shadow)] overflow-x-auto">
-        {state.invoices.length === 0 ? (
-          <div className="p-10 text-center text-xs text-[var(--v14-ink-muted)] space-y-2">
-            <LucideIcon name="FileText" size={26} className="mx-auto opacity-45" />
-            <p>{t("لا توجد فواتير مسجلة بعد.", "Aucune facture enregistrée.")}</p>
-          </div>
-        ) : (
-          <table className="w-full text-xs">
-            <thead className="border-b border-[var(--v14-border)] text-[var(--v14-ink-muted)]">
-              <tr>
-                <th className="p-3.5 text-start font-semibold">{t("رقم الفاتورة", "Facture")}</th>
-                <th className="p-3.5 text-start font-semibold">{t("الزبونة", "Client")}</th>
-                <th className="p-3.5 text-start font-semibold">{t("التاريخ", "Date")}</th>
-                <th className="p-3.5 text-start font-semibold">{t("الإجمالي", "Total")}</th>
-                <th className="p-3.5 text-start font-semibold">{t("المدفوع", "Payé")}</th>
-                <th className="p-3.5 text-start font-semibold">{t("الحالة", "Statut")}</th>
-                <th className="p-3.5 text-end font-semibold">{t("طباعة", "Impression")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {state.invoices.map((inv: any) => {
-                const cust = state.customers.find((c: any) => c.id === inv.customerId);
-                const pill = getStatusPill(inv.status, t);
-                return (
-                  <tr key={inv.id} className="border-t border-[var(--v14-border-subtle)] hover:bg-[var(--v14-pill-bg)]/50 transition-colors">
-                    <td className="p-3.5 font-mono font-semibold text-[var(--accent)] whitespace-nowrap">
-                      {inv.invoiceNumber || inv.id}
-                    </td>
-                    <td className="p-3.5 font-semibold text-[var(--color-text)]">{cust?.name || inv.customerId}</td>
-                    <td className="p-3.5 font-mono text-[var(--v14-ink-muted)] tabular-nums">{inv.date}</td>
-                    <td className="p-3.5 font-mono font-bold tabular-nums">{formatDZD(inv.total, lang)}</td>
-                    <td className="p-3.5 font-mono tabular-nums text-[var(--v14-ink-muted)]">{formatDZD(inv.paid, lang)}</td>
-                    <td className="p-3.5">
-                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap" style={pill.style}>
-                        {pill.label}
-                      </span>
-                    </td>
-                    <td className="p-3.5 text-end">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setPreviewInvoiceId(inv.id)}
-                          className="px-3 py-1.5 rounded-xl bg-[#E4D0AE] hover:bg-[#d8c199] text-[#382B29] inline-flex items-center gap-1.5 font-semibold transition-colors"
-                        >
-                          <LucideIcon name="Printer" size={14} />
-                          <span>{t("معاينة", "Aperçu")}</span>
-                        </button>
-                        {onUpdateSaleNotes && inv.saleId && inv.status !== "CANCELLED" && (
-                          <button
-                            type="button"
-                            aria-label={t("تعديل ملاحظات الفاتورة", "Modifier notes")}
-                            onClick={() => {
-                              setNoteText("");
-                              setEditNoteTarget({ saleId: inv.saleId, code: inv.invoiceNumber || inv.id });
-                            }}
-                            className="p-1.5 rounded-xl border border-[var(--v14-border)] hover:bg-[var(--v14-pill-bg)] transition-colors"
-                          >
-                            <LucideIcon name="Pencil" size={14} />
-                          </button>
-                        )}
-                        {onCancelSale && inv.saleId && inv.status !== "CANCELLED" && (
-                          <button
-                            type="button"
-                            disabled={busyId === inv.saleId}
-                            aria-label={t("إلغاء البيع", "Annuler la vente")}
-                            onClick={async () => {
-                              if (!window.confirm(t(`تأكيد إلغاء الفاتورة ${inv.invoiceNumber || inv.id}؟`, `Confirmer l'annulation de ${inv.invoiceNumber || inv.id} ?`))) return;
-                              setBusyId(inv.saleId);
-                              await onCancelSale(inv.saleId);
-                              setBusyId(null);
-                            }}
-                            className="p-1.5 rounded-xl border border-[var(--v14-alert)]/35 text-[var(--v14-alert)] hover:bg-[var(--v14-alert-soft)] disabled:opacity-40 transition-colors"
-                          >
-                            <LucideIcon name="Ban" size={14} />
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+      {/* Toolbar */}
+      <div className="rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] shadow-[var(--v14-shadow)] p-4 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+        <div className="relative flex-1 min-w-[200px] max-w-sm">
+          <LucideIcon
+            name="Search"
+            size={14}
+            className="pointer-events-none absolute top-1/2 -translate-y-1/2 start-3 text-[var(--v14-ink-muted)]"
+          />
+          <input
+            type="search"
+            value={searchInv}
+            onChange={(e) => setSearchInv(e.target.value)}
+            placeholder={t("بحث برقم الفاتورة، الزبونة أو SKU...", "Rechercher facture, cliente, SKU...")}
+            className="w-full min-h-[40px] ps-9 pe-3 py-2 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)]"
+          />
+        </div>
+        {onCreateSale && (
+          <button
+            type="button"
+            onClick={() => setBuilderOpen(true)}
+            className="min-h-[40px] px-4 rounded-xl bg-[#64283E] hover:bg-[#4E1F30] text-[#F4EEE7] font-bold flex items-center gap-1.5 transition-colors"
+          >
+            <LucideIcon name="Plus" size={15} />
+            <span>{t("إنشاء فاتورة جديدة", "Nouvelle facture")}</span>
+          </button>
         )}
       </div>
 
-      {previewInv && (
-        <div className="fixed inset-0 z-50 bg-[#1B0F14]/70 flex items-center justify-center p-4">
-          <div className={`bg-[#FFFDFB] text-[#382B29] rounded-2xl overflow-hidden shadow-2xl max-h-[90vh] overflow-y-auto ${printFormat === "thermal" ? "w-full max-w-xs" : "w-full max-w-2xl"}`}>
-            <div className="bg-[#64283E] text-[#F4EEE7] px-6 py-4 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <img src="/assets/logo_af_crest.webp" alt="AFAF EL ASLI" className="w-10 h-10 object-contain shrink-0" />
-                <div className="min-w-0">
-                  <div className="font-display text-base font-semibold tracking-wider truncate">{state.workshop.name}</div>
-                  <div className="text-[11px] text-[#E4D0AE] truncate">{state.workshop.address} • {state.workshop.taxId}</div>
+      {/* Empty State */}
+      {filteredInvoices.length === 0 ? (
+        <div className="rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] shadow-[var(--v14-shadow)] p-10 text-center text-xs text-[var(--v14-ink-muted)] space-y-3">
+          <LucideIcon name="FileText" size={28} className="mx-auto opacity-45" />
+          <p>{t("لا توجد فواتير مطابقة حالياً.", "Aucune facture enregistrée.")}</p>
+          {onCreateSale && (
+            <button
+              type="button"
+              onClick={() => setBuilderOpen(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#64283E] text-[#F4EEE7] font-semibold"
+            >
+              <LucideIcon name="Plus" size={14} />
+              <span>{t("إنشاء أول فاتورة", "Créer une facture")}</span>
+            </button>
+          )}
+        </div>
+      ) : (
+        <>
+          {/* Mobile Stacked Cards */}
+          <div className="space-y-3 md:hidden">
+            {filteredInvoices.map((inv: any) => {
+              const cust = getCustomerDisplay(inv.customerId);
+              const pill = getStatusPill(inv.status, t);
+              return (
+                <div
+                  key={inv.id}
+                  className="rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] shadow-[var(--v14-shadow)] p-4 space-y-3 text-xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-mono font-bold text-[var(--accent)] truncate">{inv.invoiceNumber || inv.id}</div>
+                      <div className="font-semibold text-[var(--color-text)] truncate mt-0.5">
+                        {cust?.name || t("زبونة عابرة", "Cliente de passage")}
+                      </div>
+                      <div className="text-[10px] font-mono text-[var(--v14-ink-muted)] mt-0.5">{inv.date}</div>
+                    </div>
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold shrink-0" style={pill.style}>
+                      {pill.label}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between border-t border-[var(--v14-border-subtle)] pt-2.5 font-mono tabular-nums">
+                    <div>
+                      <div className="text-[10px] text-[var(--v14-ink-muted)]">{t("الإجمالي", "Total")}</div>
+                      <div className="font-bold text-sm">{formatDZD(inv.total, lang)}</div>
+                    </div>
+                    <div className="text-end">
+                      <div className="text-[10px] text-[var(--v14-ink-muted)]">{t("المدفوع", "Payé")}</div>
+                      <div>{formatDZD(inv.paid, lang)}</div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewInvoiceId(inv.id)}
+                      className="flex-1 min-h-[38px] px-3 rounded-xl bg-[#E4D0AE] text-[#382B29] font-semibold flex items-center justify-center gap-1.5"
+                    >
+                      <LucideIcon name="Printer" size={14} />
+                      <span>{t("معاينة وطباعة", "Aperçu / Imprimer")}</span>
+                    </button>
+                    {onUpdateSaleNotes && inv.saleId && inv.status !== "CANCELLED" && (
+                      <button
+                        type="button"
+                        aria-label={t("تعديل ملاحظات الفاتورة", "Modifier notes")}
+                        onClick={() => {
+                          setNoteText(inv.notes || "");
+                          setEditNoteTarget({ saleId: inv.saleId, code: inv.invoiceNumber || inv.id });
+                        }}
+                        className="min-w-[38px] min-h-[38px] rounded-xl border border-[var(--v14-border)] flex items-center justify-center"
+                      >
+                        <LucideIcon name="Pencil" size={14} />
+                      </button>
+                    )}
+                    {onCancelSale && inv.saleId && inv.status !== "CANCELLED" && (
+                      <button
+                        type="button"
+                        disabled={busyId === inv.saleId}
+                        aria-label={t("إلغاء البيع", "Annuler la vente")}
+                        onClick={async () => {
+                          if (!window.confirm(t(`تأكيد إلغاء الفاتورة ${inv.invoiceNumber || inv.id}؟`, `Confirmer l'annulation de ${inv.invoiceNumber || inv.id} ?`))) return;
+                          setBusyId(inv.saleId);
+                          await onCancelSale(inv.saleId);
+                          setBusyId(null);
+                        }}
+                        className="min-w-[38px] min-h-[38px] rounded-xl border border-[var(--v14-alert)]/35 text-[var(--v14-alert)] flex items-center justify-center disabled:opacity-40"
+                      >
+                        <LucideIcon name="Ban" size={14} />
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
+              );
+            })}
+          </div>
+
+          {/* Desktop Data Table */}
+          <div className="hidden md:block rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] shadow-[var(--v14-shadow)] overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="border-b border-[var(--v14-border)] text-[var(--v14-ink-muted)]">
+                <tr>
+                  <th className="p-3.5 text-start font-semibold">{t("رقم الفاتورة", "Facture")}</th>
+                  <th className="p-3.5 text-start font-semibold">{t("الزبونة", "Client")}</th>
+                  <th className="p-3.5 text-start font-semibold">{t("التاريخ", "Date")}</th>
+                  <th className="p-3.5 text-start font-semibold">{t("الإجمالي", "Total")}</th>
+                  <th className="p-3.5 text-start font-semibold">{t("المدفوع", "Payé")}</th>
+                  <th className="p-3.5 text-start font-semibold">{t("الحالة", "Statut")}</th>
+                  <th className="p-3.5 text-end font-semibold">{t("إجراءات", "Actions")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredInvoices.map((inv: any) => {
+                  const cust = getCustomerDisplay(inv.customerId);
+                  const pill = getStatusPill(inv.status, t);
+                  return (
+                    <tr key={inv.id} className="border-t border-[var(--v14-border-subtle)] hover:bg-[var(--v14-pill-bg)]/50 transition-colors">
+                      <td className="p-3.5 font-mono font-semibold text-[var(--accent)] whitespace-nowrap">
+                        {inv.invoiceNumber || inv.id}
+                      </td>
+                      <td className="p-3.5 font-semibold text-[var(--color-text)]">
+                        {cust?.name || t("زبونة عابرة", "Cliente de passage")}
+                      </td>
+                      <td className="p-3.5 font-mono text-[var(--v14-ink-muted)] tabular-nums">{inv.date}</td>
+                      <td className="p-3.5 font-mono font-bold tabular-nums">{formatDZD(inv.total, lang)}</td>
+                      <td className="p-3.5 font-mono tabular-nums text-[var(--v14-ink-muted)]">{formatDZD(inv.paid, lang)}</td>
+                      <td className="p-3.5">
+                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap" style={pill.style}>
+                          {pill.label}
+                        </span>
+                      </td>
+                      <td className="p-3.5 text-end">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewInvoiceId(inv.id)}
+                            className="px-3 py-1.5 rounded-xl bg-[#E4D0AE] hover:bg-[#d8c199] text-[#382B29] inline-flex items-center gap-1.5 font-semibold transition-colors"
+                          >
+                            <LucideIcon name="Printer" size={14} />
+                            <span>{t("معاينة وطباعة", "Aperçu")}</span>
+                          </button>
+                          {onUpdateSaleNotes && inv.saleId && inv.status !== "CANCELLED" && (
+                            <button
+                              type="button"
+                              aria-label={t("تعديل ملاحظات الفاتورة", "Modifier notes")}
+                              onClick={() => {
+                                setNoteText(inv.notes || "");
+                                setEditNoteTarget({ saleId: inv.saleId, code: inv.invoiceNumber || inv.id });
+                              }}
+                              className="p-1.5 rounded-xl border border-[var(--v14-border)] hover:bg-[var(--v14-pill-bg)] transition-colors"
+                            >
+                              <LucideIcon name="Pencil" size={14} />
+                            </button>
+                          )}
+                          {onCancelSale && inv.saleId && inv.status !== "CANCELLED" && (
+                            <button
+                              type="button"
+                              disabled={busyId === inv.saleId}
+                              aria-label={t("إلغاء البيع", "Annuler la vente")}
+                              onClick={async () => {
+                                if (!window.confirm(t(`تأكيد إلغاء الفاتورة ${inv.invoiceNumber || inv.id}؟`, `Confirmer l'annulation de ${inv.invoiceNumber || inv.id} ?`))) return;
+                                setBusyId(inv.saleId);
+                                await onCancelSale(inv.saleId);
+                                setBusyId(null);
+                              }}
+                              className="p-1.5 rounded-xl border border-[var(--v14-alert)]/35 text-[var(--v14-alert)] hover:bg-[var(--v14-alert-soft)] disabled:opacity-40 transition-colors"
+                            >
+                              <LucideIcon name="Ban" size={14} />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      {/* Luxury Invoice Preview Modal (Portal-safe, Isolated A4 / 80mm Print) */}
+      <AtelierModal
+        open={Boolean(previewInv)}
+        onClose={() => setPreviewInvoiceId(null)}
+        title={previewInv ? `${t("فاتورة بيع", "Facture")} — ${previewInv.invoiceNumber || previewInv.id}` : ""}
+        subtitle={previewInv ? `${previewInv.date} • ${getPaymentMethodLabel(previewInv.method, isAr)}` : ""}
+        maxWidthClass={printFormat === "thermal" ? "max-w-sm" : "max-w-3xl"}
+      >
+        {previewInv && (
+          <div dir={isAr ? "rtl" : "ltr"} className="space-y-4">
+            {/* Format + Print Controls */}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setPrintFormat(printFormat === "a4" ? "thermal" : "a4")}
-                  className="px-2.5 py-1 rounded-lg bg-[#4E1F30] border border-[#E4D0AE]/30 text-[#F4EEE7] text-xs font-mono"
+                  onClick={() => setPrintFormat("a4")}
+                  className={`px-3 py-1.5 rounded-xl border font-mono font-semibold ${
+                    printFormat === "a4"
+                      ? "bg-[#64283E] text-[#F4EEE7] border-[#64283E]"
+                      : "border-[var(--v14-border)]"
+                  }`}
                 >
-                  {printFormat === "a4" ? "80mm" : "A4"}
+                  A4
                 </button>
                 <button
                   type="button"
-                  onClick={() => window.print()}
-                  className="px-3 py-1 rounded-lg bg-[#E4D0AE] text-[#382B29] text-xs font-bold"
+                  onClick={() => setPrintFormat("thermal")}
+                  className={`px-3 py-1.5 rounded-xl border font-mono font-semibold ${
+                    printFormat === "thermal"
+                      ? "bg-[#64283E] text-[#F4EEE7] border-[#64283E]"
+                      : "border-[var(--v14-border)]"
+                  }`}
                 >
-                  {t("طباعة", "Imprimer")}
-                </button>
-                <button type="button" onClick={() => setPreviewInvoiceId(null)} className="p-1 text-[#E4D0AE]" aria-label="Close">
-                  <LucideIcon name="X" size={18} />
+                  80mm Thermal
                 </button>
               </div>
+              <button
+                type="button"
+                onClick={() => void handlePrintInvoice(previewInv)}
+                className="min-h-[38px] px-4 rounded-xl bg-[#64283E] hover:bg-[#4E1F30] text-[#F4EEE7] font-bold flex items-center gap-1.5 transition-colors"
+              >
+                <LucideIcon name="Printer" size={14} />
+                <span>{t(`طباعة الفاتورة (${printFormat === "thermal" ? "80mm" : "A4"})`, "Imprimer")}</span>
+              </button>
             </div>
 
-            <div className="p-6 space-y-4">
-              <div className="flex justify-between text-xs font-mono text-[#6B5A56]">
-                <span className="font-semibold text-[#64283E]">{previewInv.invoiceNumber || previewInv.id}</span>
-                <span className="tabular-nums">{previewInv.date}</span>
-              </div>
-              <table className="w-full text-xs border-t border-b border-[#C5B2A7]/50">
-                <thead>
-                  <tr className="border-b border-[#C5B2A7]/40 text-[#6B5A56]">
-                    <th className="py-2.5 text-start font-semibold">{t("المنتج", "Article")}</th>
-                    <th className="py-2.5 text-center font-semibold">{t("الكمية", "Qté")}</th>
-                    <th className="py-2.5 text-end font-semibold">{t("السعر", "Prix")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(previewInv.items || []).map((it: any, idx: number) => (
-                    <tr key={idx} className="border-t border-[#C5B2A7]/25">
-                      <td className="py-2.5">{isAr ? it.nameAr : it.nameFr} ({it.size})</td>
-                      <td className="py-2.5 text-center font-mono tabular-nums">{it.qty}</td>
-                      <td className="py-2.5 text-end font-mono tabular-nums">{formatDZD(it.unitPrice * it.qty, lang)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <div className="space-y-1 text-xs font-mono text-end tabular-nums">
-                <div>{t("الإجمالي:", "Total:")} <strong className="text-[#64283E]">{formatDZD(previewInv.total, lang)}</strong></div>
-                <div className="text-[#6B5A56]">{t("المدفوع:", "Payé:")} {formatDZD(previewInv.paid, lang)}</div>
-                <div className="text-[#991B1B]">{t("المتبقي:", "Reste:")} {formatDZD(Math.max(0, previewInv.total - previewInv.paid), lang)}</div>
-              </div>
-              <div className="pt-3 border-t border-[#C5B2A7]/35 flex items-center justify-between gap-3">
-                <div className="text-[11px] text-[#6B5A56] text-start">
-                  {isAr ? state.workshop.invoiceFooterAr : state.workshop.invoiceFooterFr}
+            {/* Paper Sheet */}
+            <div className={`bg-[#FFFDFB] text-[#382B29] rounded-2xl border border-[#C5B2A7] overflow-hidden mx-auto shadow-md ${printFormat === "thermal" ? "max-w-[300px]" : "w-full"}`}>
+              {/* Top Luxury Header with Logo & Bilingual House Name */}
+              <div className="bg-[#64283E] text-[#F4EEE7] px-5 py-4 border-b-[3px] border-[#B18B56] flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-12 h-12 rounded-xl bg-[#4E1F30] border border-[#E4D0AE]/45 p-1.5 flex items-center justify-center shrink-0">
+                    <img
+                      src={state.workshop.logoUrl || "/assets/logo_af_crest.webp"}
+                      alt="Logo"
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-bold text-base leading-tight text-[#FFFDFB]">
+                      {state.workshop.nameAr || state.workshop.name}
+                    </div>
+                    <div className="font-display text-xs tracking-wider uppercase text-[#E4D0AE] truncate">
+                      {state.workshop.nameFr || "Maison AFAF EL ASLI"}
+                    </div>
+                    {(state.workshop.address || state.workshop.phone) && (
+                      <div className="text-[10px] text-[#F4EEE7]/85 mt-0.5 truncate">
+                        {[
+                          isAr ? state.workshop.addressAr || state.workshop.address : state.workshop.addressFr || state.workshop.address,
+                          state.workshop.phone,
+                        ]
+                          .filter(Boolean)
+                          .join(" • ")}
+                      </div>
+                    )}
+                  </div>
                 </div>
-                <ProductQrThumb code={previewInv.items?.[0]?.code || previewInv.invoiceNumber || previewInv.id} size={52} />
+                <div className="text-end font-mono shrink-0">
+                  <div className="text-[10px] text-[#E4D0AE] font-semibold">
+                    {t("فاتورة بيع — FACTURE", "FACTURE")}
+                  </div>
+                  <div className="text-sm font-bold text-[#FFFDFB]">{previewInv.invoiceNumber || previewInv.id}</div>
+                </div>
+              </div>
+
+              {/* Tax IDs Strip */}
+              {(state.workshop.taxIdNif || state.workshop.taxIdNis || state.workshop.rcNumber || state.workshop.taxIdAi) && (
+                <div className="bg-[#F4EEE7] border-b border-[#C5B2A7]/60 px-5 py-1.5 flex flex-wrap justify-center gap-x-4 gap-y-0.5 text-[10px] font-mono text-[#6B5A56]">
+                  {(state.workshop.taxIdNif || state.workshop.taxId) && <span>NIF: {state.workshop.taxIdNif || state.workshop.taxId}</span>}
+                  {state.workshop.taxIdNis && <span>NIS: {state.workshop.taxIdNis}</span>}
+                  {state.workshop.rcNumber && <span>RC: {state.workshop.rcNumber}</span>}
+                  {state.workshop.taxIdAi && <span>AI: {state.workshop.taxIdAi}</span>}
+                </div>
+              )}
+
+              <div className="p-5 space-y-4 text-xs">
+                {/* Customer & Invoice Metadata */}
+                <div className={`grid gap-3 ${printFormat === "thermal" ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2"}`}>
+                  <div className="rounded-xl border border-[#C5B2A7]/70 bg-[#F4EEE7]/70 p-3 space-y-0.5">
+                    <div className="text-[10px] font-bold text-[#64283E]">{t("بيانات الزبونة", "Cliente")}</div>
+                    <div className="font-bold">{previewCustomer?.name || t("زبونة عابرة (بدون ملف)", "Cliente de passage")}</div>
+                    {previewCustomer?.phone && <div className="font-mono text-[11px] text-[#6B5A56]" dir="ltr">{previewCustomer.phone}</div>}
+                    {previewCustomer?.city && <div className="text-[11px] text-[#6B5A56]">{previewCustomer.city}</div>}
+                  </div>
+                  <div className="rounded-xl border border-[#C5B2A7]/70 bg-[#F4EEE7]/70 p-3 space-y-0.5">
+                    <div className="text-[10px] font-bold text-[#64283E]">{t("تفاصيل الفاتورة", "Détails")}</div>
+                    <div>{t("تاريخ الإصدار:", "Émise le :")} <strong className="font-mono">{previewInv.date}</strong></div>
+                    {previewInv.dueDate && (
+                      <div>{t("الاستحقاق:", "Échéance :")} <span className="font-mono">{previewInv.dueDate}</span></div>
+                    )}
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      <span>{getPaymentMethodLabel(previewInv.method, isAr)}</span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold" style={getStatusPill(previewInv.status, t).style}>
+                        {getStatusPill(previewInv.status, t).label}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Line Items Table */}
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs border border-[#C5B2A7]/50 rounded-xl overflow-hidden">
+                    <thead className="bg-[#64283E] text-[#F4EEE7]">
+                      <tr>
+                        <th className="p-2.5 text-start font-semibold">{t("المنتج والمواصفات", "Article")}</th>
+                        <th className="p-2.5 text-center font-semibold">{t("الكمية", "Qté")}</th>
+                        {printFormat !== "thermal" && <th className="p-2.5 text-end font-semibold">{t("السعر", "P.U.")}</th>}
+                        <th className="p-2.5 text-end font-semibold">{t("الإجمالي", "Total")}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(previewInv.items || []).map((it: any, idx: number) => {
+                        const lineDisc = Math.max(0, Number(it.lineDiscount || 0));
+                        const lineTotal = Math.max(0, Number(it.unitPrice || 0) * Number(it.qty || 1) - lineDisc);
+                        return (
+                          <tr key={idx} className="border-t border-[#C5B2A7]/35">
+                            <td className="p-2.5">
+                              <div className="font-bold">{isAr ? it.nameAr : it.nameFr}</div>
+                              <div className="text-[10px] font-mono text-[#6B5A56]">
+                                {[it.color, it.size, it.code].filter(Boolean).join(" • ")}
+                              </div>
+                              {lineDisc > 0 && (
+                                <div className="text-[10px] text-[#991B1B] font-mono">
+                                  {t("تخفيض:", "Remise :")} -{formatDZD(lineDisc, lang)}
+                                </div>
+                              )}
+                            </td>
+                            <td className="p-2.5 text-center font-mono tabular-nums">{it.qty}</td>
+                            {printFormat !== "thermal" && (
+                              <td className="p-2.5 text-end font-mono tabular-nums">{formatDZD(it.unitPrice, lang)}</td>
+                            )}
+                            <td className="p-2.5 text-end font-mono font-bold tabular-nums">{formatDZD(lineTotal, lang)}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Totals */}
+                <div className={`space-y-1 text-xs font-mono tabular-nums ${printFormat === "thermal" ? "w-full" : "sm:ms-auto sm:w-64"}`}>
+                  <div className="flex justify-between">
+                    <span className="text-[#6B5A56]">{t("المجموع الفرعي:", "Sous-total :")}</span>
+                    <span>{formatDZD(previewInv.subtotal || previewInv.total, lang)}</span>
+                  </div>
+                  {Number(previewInv.discount || 0) > 0 && (
+                    <div className="flex justify-between text-[#991B1B]">
+                      <span>{t("التخفيض:", "Remise :")}</span>
+                      <span>-{formatDZD(previewInv.discount, lang)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between bg-[#64283E] text-[#F4EEE7] px-3 py-2 rounded-lg font-bold text-sm">
+                    <span>{t("الصافي للدفع:", "Net :")}</span>
+                    <span>{formatDZD(previewInv.total, lang)}</span>
+                  </div>
+                  <div className="flex justify-between pt-0.5">
+                    <span className="text-[#6B5A56]">{t("المدفوع:", "Payé :")}</span>
+                    <span>{formatDZD(previewInv.paid, lang)}</span>
+                  </div>
+                  <div className="flex justify-between text-[#991B1B] font-bold">
+                    <span>{t("المتبقي:", "Reste :")}</span>
+                    <span>{formatDZD(Math.max(0, previewInv.total - previewInv.paid), lang)}</span>
+                  </div>
+                </div>
+
+                {previewInv.notes && (
+                  <div className="rounded-xl border border-dashed border-[#B18B56] px-3 py-2 text-[11px] bg-[#FFFDFB]">
+                    <strong>{t("ملاحظات:", "Notes :")}</strong> {previewInv.notes}
+                  </div>
+                )}
+
+                <div className="pt-3 border-t border-[#C5B2A7]/45 flex items-center justify-between gap-3">
+                  <div className="text-[11px] text-[#6B5A56] text-start">
+                    {isAr ? state.workshop.invoiceFooterAr : state.workshop.invoiceFooterFr}
+                  </div>
+                  {previewQrCode && <ProductQrThumb code={previewQrCode} size={56} />}
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </AtelierModal>
 
+      {/* Edit Sale Notes Modal */}
       {editNoteTarget && onUpdateSaleNotes && (
-        <div className="fixed inset-0 z-50 bg-[#1B0F14]/65 flex items-center justify-center p-4">
+        <AtelierModal
+          open={Boolean(editNoteTarget)}
+          onClose={() => setEditNoteTarget(null)}
+          title={t(`تحديث ملاحظات ${editNoteTarget.code}`, `Notes — ${editNoteTarget.code}`)}
+          maxWidthClass="max-w-md"
+        >
           <form
             onSubmit={async (e) => {
               e.preventDefault();
               await onUpdateSaleNotes(editNoteTarget.saleId, noteText.trim());
               setEditNoteTarget(null);
             }}
-            className="w-full max-w-md rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] p-6 space-y-4 text-xs shadow-2xl"
+            className="space-y-4 text-xs"
           >
-            <h3 className="text-sm font-bold">{t(`تحديث ملاحظات ${editNoteTarget.code}`, `Notes — ${editNoteTarget.code}`)}</h3>
             <textarea
               required
               rows={3}
@@ -270,7 +630,21 @@ export function InvoicesView({
               </button>
             </div>
           </form>
-        </div>
+        </AtelierModal>
+      )}
+
+      {/* Full Invoice Builder Modal */}
+      {onCreateSale && (
+        <InvoiceBuilderModal
+          open={builderOpen}
+          onClose={() => setBuilderOpen(false)}
+          state={state}
+          lang={lang}
+          t={t}
+          onCreateSale={onCreateSale}
+          onAddCustomer={onAddCustomer}
+          onCreatedInvoice={(id) => setPreviewInvoiceId(id)}
+        />
       )}
     </div>
   );

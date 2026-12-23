@@ -406,3 +406,309 @@ export function openPrintableWorkOrder(params: {
   win.document.write(html);
   win.document.close();
 }
+
+function safeInvoiceAssetUrl(raw: string | null | undefined, origin: string): string {
+  const fallback = `${origin}/assets/logo_af_crest.webp`;
+  if (!raw) return fallback;
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return `${origin}${trimmed}`;
+  if (/^https:\/\//i.test(trimmed)) return trimmed;
+  return fallback;
+}
+
+export function openPrintableInvoice(params: {
+  format: "a4" | "thermal";
+  lang: "ar" | "fr";
+  logoUrl?: string | null;
+  houseNameAr: string;
+  houseNameFr: string;
+  address?: string;
+  phone?: string;
+  taxIds?: { nif?: string; nis?: string; rc?: string; ai?: string };
+  invoiceNumber: string;
+  issueDate: string;
+  dueDate?: string;
+  statusLabel: string;
+  paymentMethodLabel: string;
+  customerName: string;
+  customerPhone?: string;
+  customerCity?: string;
+  items: Array<{
+    name: string;
+    sku?: string;
+    color?: string;
+    size?: string;
+    qty: number;
+    unitPrice: string;
+    lineDiscount?: string;
+    lineTotal: string;
+  }>;
+  subtotal: string;
+  discount?: string;
+  total: string;
+  paid: string;
+  remaining: string;
+  notes?: string;
+  footer?: string;
+  qrDataUrl?: string;
+}) {
+  if (typeof window === "undefined") return;
+  const isAr = params.lang === "ar";
+  const isThermal = params.format === "thermal";
+  const dir = isAr ? "rtl" : "ltr";
+  const align = isAr ? "right" : "left";
+  const alignOpp = isAr ? "left" : "right";
+  const logoSrc = safeInvoiceAssetUrl(params.logoUrl, window.location.origin);
+
+  const taxParts = [
+    params.taxIds?.nif ? `NIF: ${escapeHtml(params.taxIds.nif)}` : "",
+    params.taxIds?.nis ? `NIS: ${escapeHtml(params.taxIds.nis)}` : "",
+    params.taxIds?.rc ? `RC: ${escapeHtml(params.taxIds.rc)}` : "",
+    params.taxIds?.ai ? `AI: ${escapeHtml(params.taxIds.ai)}` : "",
+  ].filter(Boolean);
+
+  const safeQr =
+    params.qrDataUrl && params.qrDataUrl.startsWith("data:image/")
+      ? `<img class="qr" src="${escapeHtml(params.qrDataUrl)}" alt="QR" />`
+      : "";
+
+  const rowsHtml = params.items
+    .map((it, idx) => {
+      const meta = [it.color, it.size, it.sku].filter(Boolean).map(escapeHtml).join(" • ");
+      if (isThermal) {
+        return `<tr>
+          <td>
+            <div class="it-name">${escapeHtml(it.name)}</div>
+            ${meta ? `<div class="it-meta">${meta}</div>` : ""}
+            <div class="it-meta">${escapeHtml(it.qty)} × ${escapeHtml(it.unitPrice)}${it.lineDiscount ? ` (-${escapeHtml(it.lineDiscount)})` : ""}</div>
+          </td>
+          <td class="num">${escapeHtml(it.lineTotal)}</td>
+        </tr>`;
+      }
+      return `<tr>
+        <td class="idx">${idx + 1}</td>
+        <td>
+          <div class="it-name">${escapeHtml(it.name)}</div>
+          ${meta ? `<div class="it-meta">${meta}</div>` : ""}
+        </td>
+        <td class="ctr num">${escapeHtml(it.qty)}</td>
+        <td class="opp num">${escapeHtml(it.unitPrice)}</td>
+        <td class="opp num">${escapeHtml(it.lineDiscount || "—")}</td>
+        <td class="opp num bold">${escapeHtml(it.lineTotal)}</td>
+      </tr>`;
+    })
+    .join("");
+
+  const html = `<!doctype html>
+<html dir="${dir}" lang="${params.lang}">
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(params.invoiceNumber)} — ${escapeHtml(params.houseNameFr || params.houseNameAr)}</title>
+  <style>
+    @page { size: ${isThermal ? "80mm auto" : "A4 portrait"}; margin: ${isThermal ? "3mm" : "12mm"}; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif;
+      margin: 0;
+      padding: ${isThermal ? "4px" : "0"};
+      color: #382B29;
+      background: #FFFDFB;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .sheet {
+      width: ${isThermal ? "72mm" : "100%"};
+      margin: 0 auto;
+      background: #FFFDFB;
+      border: ${isThermal ? "none" : "1px solid #C5B2A7"};
+      border-radius: ${isThermal ? "0" : "12px"};
+      overflow: hidden;
+    }
+    .header {
+      background: #64283E;
+      color: #F4EEE7;
+      padding: ${isThermal ? "10px 8px" : "20px 24px"};
+      display: flex;
+      flex-direction: ${isThermal ? "column" : "row"};
+      align-items: center;
+      justify-content: space-between;
+      gap: ${isThermal ? "6px" : "16px"};
+      text-align: ${isThermal ? "center" : align};
+      border-bottom: 3px solid #B18B56;
+    }
+    .brand { display: flex; flex-direction: ${isThermal ? "column" : "row"}; align-items: center; gap: ${isThermal ? "6px" : "14px"}; }
+    .logo-box {
+      width: ${isThermal ? "44px" : "58px"};
+      height: ${isThermal ? "44px" : "58px"};
+      border-radius: 12px;
+      background: #4E1F30;
+      border: 1px solid rgba(228, 208, 174, 0.45);
+      display: flex; align-items: center; justify-content: center;
+      padding: 5px;
+      flex-shrink: 0;
+    }
+    .logo-box img { width: 100%; height: 100%; object-fit: contain; }
+    .house-ar { font-size: ${isThermal ? "13px" : "19px"}; font-weight: 700; color: #FFFDFB; }
+    .house-fr { font-size: ${isThermal ? "10px" : "12px"}; letter-spacing: 0.08em; color: #E4D0AE; text-transform: uppercase; }
+    .house-contact { font-size: ${isThermal ? "9px" : "11px"}; color: #F4EEE7; opacity: 0.9; margin-top: 2px; }
+    .inv-badge {
+      text-align: ${isThermal ? "center" : alignOpp};
+      font-family: ui-monospace, monospace;
+    }
+    .inv-title { font-size: ${isThermal ? "11px" : "14px"}; font-weight: 700; color: #E4D0AE; letter-spacing: 0.06em; }
+    .inv-num { font-size: ${isThermal ? "12px" : "16px"}; font-weight: 700; color: #FFFDFB; margin-top: 2px; }
+    .body { padding: ${isThermal ? "8px 4px" : "20px 24px"}; }
+    .tax-strip {
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 12px;
+      font-family: ui-monospace, monospace;
+      font-size: ${isThermal ? "8.5px" : "10.5px"};
+      color: #6B5A56;
+      background: #F4EEE7;
+      border-bottom: 1px solid #C5B2A7;
+      padding: 6px 10px;
+    }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: ${isThermal ? "1fr" : "1fr 1fr"};
+      gap: ${isThermal ? "8px" : "14px"};
+      margin-bottom: ${isThermal ? "10px" : "18px"};
+      font-size: ${isThermal ? "10px" : "12px"};
+    }
+    .box {
+      border: 1px solid #C5B2A7;
+      border-radius: 8px;
+      padding: ${isThermal ? "7px 8px" : "10px 12px"};
+      background: #F4EEE7;
+    }
+    .box-title { font-size: ${isThermal ? "9px" : "10px"}; font-weight: 700; color: #64283E; margin-bottom: 4px; text-transform: uppercase; }
+    table { width: 100%; border-collapse: collapse; font-size: ${isThermal ? "10px" : "12px"}; }
+    th {
+      background: #64283E;
+      color: #F4EEE7;
+      padding: ${isThermal ? "5px 4px" : "9px 10px"};
+      font-weight: 600;
+      text-align: ${align};
+    }
+    td {
+      border-bottom: 1px solid rgba(197, 178, 167, 0.6);
+      padding: ${isThermal ? "6px 4px" : "9px 10px"};
+      vertical-align: top;
+    }
+    .it-name { font-weight: 700; color: #382B29; }
+    .it-meta { font-size: ${isThermal ? "8.5px" : "10.5px"}; color: #6B5A56; font-family: ui-monospace, monospace; margin-top: 2px; }
+    .idx { width: 28px; text-align: center; color: #6B5A56; font-family: ui-monospace, monospace; }
+    .ctr { text-align: center; }
+    .opp { text-align: ${alignOpp}; }
+    .num { font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .bold { font-weight: 700; color: #64283E; }
+    .totals {
+      margin-top: 14px;
+      margin-${align}: ${isThermal ? "0" : "auto"};
+      width: ${isThermal ? "100%" : "290px"};
+      font-size: ${isThermal ? "10.5px" : "12.5px"};
+    }
+    .tot-row { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dashed rgba(197, 178, 167, 0.6); }
+    .tot-net {
+      display: flex; justify-content: space-between; padding: 8px 10px; margin-top: 4px;
+      background: #64283E; color: #F4EEE7; border-radius: 6px; font-weight: 700; font-size: ${isThermal ? "12px" : "14px"};
+    }
+    .tot-rem { color: #991B1B; font-weight: 700; }
+    .notes {
+      margin-top: 14px; padding: 9px 12px; border: 1px dashed #B18B56; border-radius: 8px;
+      font-size: ${isThermal ? "9.5px" : "11.5px"}; background: #FFFDFB;
+    }
+    .footer {
+      margin-top: 18px; padding-top: 12px; border-top: 1px solid #C5B2A7;
+      display: flex; flex-direction: ${isThermal ? "column" : "row"};
+      align-items: center; justify-content: space-between; gap: 12px;
+      font-size: ${isThermal ? "9px" : "11px"}; color: #6B5A56;
+      text-align: ${isThermal ? "center" : align};
+    }
+    .qr { width: ${isThermal ? "58px" : "70px"}; height: ${isThermal ? "58px" : "70px"}; border: 1px solid #C5B2A7; border-radius: 8px; padding: 3px; background: #FFF; }
+    .sig-row {
+      margin-top: 28px; display: grid; grid-template-columns: 1fr 1fr; gap: 40px; font-size: 11px; color: #6B5A56;
+    }
+    .sig-box { border-top: 1px solid #64283E; padding-top: 6px; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="sheet">
+    <div class="header">
+      <div class="brand">
+        <div class="logo-box"><img src="${escapeHtml(logoSrc)}" alt="Logo" /></div>
+        <div>
+          <div class="house-ar">${escapeHtml(params.houseNameAr)}</div>
+          <div class="house-fr">${escapeHtml(params.houseNameFr)}</div>
+          ${params.address || params.phone ? `<div class="house-contact">${escapeHtml([params.address, params.phone].filter(Boolean).join(" • "))}</div>` : ""}
+        </div>
+      </div>
+      <div class="inv-badge">
+        <div class="inv-title">${isAr ? "فاتورة بيع — FACTURE" : "FACTURE"}</div>
+        <div class="inv-num">${escapeHtml(params.invoiceNumber)}</div>
+      </div>
+    </div>
+
+    ${taxParts.length > 0 ? `<div class="tax-strip">${taxParts.map((p) => `<span>${p}</span>`).join("")}</div>` : ""}
+
+    <div class="body">
+      <div class="meta-grid">
+        <div class="box">
+          <div class="box-title">${isAr ? "بيانات الزبونة / Client" : "Client"}</div>
+          <div><strong>${escapeHtml(params.customerName)}</strong></div>
+          ${params.customerPhone ? `<div class="num">${escapeHtml(params.customerPhone)}</div>` : ""}
+          ${params.customerCity ? `<div>${escapeHtml(params.customerCity)}</div>` : ""}
+        </div>
+        <div class="box">
+          <div class="box-title">${isAr ? "تفاصيل الفاتورة / Détails" : "Détails Facture"}</div>
+          <div>${isAr ? "تاريخ الإصدار:" : "Date :"} <strong class="num">${escapeHtml(params.issueDate)}</strong></div>
+          ${params.dueDate ? `<div>${isAr ? "تاريخ الاستحقاق:" : "Échéance :"} <span class="num">${escapeHtml(params.dueDate)}</span></div>` : ""}
+          <div>${isAr ? "طريقة الدفع:" : "Paiement :"} <strong>${escapeHtml(params.paymentMethodLabel)}</strong> • ${escapeHtml(params.statusLabel)}</div>
+        </div>
+      </div>
+
+      <table>
+        <thead>
+          ${
+            isThermal
+              ? `<tr><th>${isAr ? "المنتج" : "Article"}</th><th class="opp">${isAr ? "المجموع" : "Total"}</th></tr>`
+              : `<tr>
+                  <th class="ctr">#</th>
+                  <th>${isAr ? "المنتج / المواصفات" : "Article / Détails"}</th>
+                  <th class="ctr">${isAr ? "الكمية" : "Qté"}</th>
+                  <th class="opp">${isAr ? "سعر الوحدة" : "P.U."}</th>
+                  <th class="opp">${isAr ? "التخفيض" : "Remise"}</th>
+                  <th class="opp">${isAr ? "الإجمالي" : "Total"}</th>
+                </tr>`
+          }
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+
+      <div class="totals">
+        <div class="tot-row"><span>${isAr ? "المجموع الفرعي:" : "Sous-total :"}</span><span class="num">${escapeHtml(params.subtotal)}</span></div>
+        ${params.discount ? `<div class="tot-row"><span>${isAr ? "التخفيض:" : "Remise :"}</span><span class="num">-${escapeHtml(params.discount)}</span></div>` : ""}
+        <div class="tot-net"><span>${isAr ? "الصافي للدفع:" : "Net à payer :"}</span><span class="num">${escapeHtml(params.total)}</span></div>
+        <div class="tot-row"><span>${isAr ? "المدفوع:" : "Payé :"}</span><span class="num">${escapeHtml(params.paid)}</span></div>
+        <div class="tot-row tot-rem"><span>${isAr ? "المتبقي:" : "Reste à payer :"}</span><span class="num">${escapeHtml(params.remaining)}</span></div>
+      </div>
+
+      ${params.notes ? `<div class="notes"><strong>${isAr ? "ملاحظات:" : "Notes :"}</strong> ${escapeHtml(params.notes)}</div>` : ""}
+
+      ${!isThermal ? `<div class="sig-row"><div class="sig-box">${isAr ? "توقيع الدار / Cachet" : "Signature Maison"}</div><div class="sig-box">${isAr ? "توقيع الزبونة / Client" : "Signature Client"}</div></div>` : ""}
+
+      <div class="footer">
+        <div>${escapeHtml(params.footer || (isAr ? "شكراً لثقتكم بدار عفاف الأصلي للأزياء الراقية" : "Merci pour votre confiance — Maison AFAF EL ASLI"))}</div>
+        ${safeQr}
+      </div>
+    </div>
+  </div>
+  <script>window.onload=()=>setTimeout(()=>window.print(),200);</script>
+</body>
+</html>`;
+
+  const win = window.open("", "_blank", "noopener,noreferrer,width=860,height=760");
+  if (!win) return;
+  win.document.open();
+  win.document.write(html);
+  win.document.close();
+}

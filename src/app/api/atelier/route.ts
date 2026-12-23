@@ -1561,8 +1561,37 @@ export async function POST(request: NextRequest) {
         }).paymentStatus;
 
         const saleNumber = makeDocCode("VTE");
-        const invoiceNumber = makeDocCode("FAC");
         const todayIso = getAlgiersCurrentDateIso();
+        let invoiceNumber = makeDocCode("FAC");
+
+        // Use configured workshop invoice prefix & sequence number when available
+        const { data: wsSettings } = await admin
+          .from("workshop_settings")
+          .select("invoice_prefix, next_invoice_number")
+          .eq("organization_id", orgId)
+          .maybeSingle();
+        if (wsSettings) {
+          const prefix = String(wsSettings.invoice_prefix || "INV")
+            .toUpperCase()
+            .replace(/[^A-Z0-9_-]/g, "")
+            .slice(0, 12) || "INV";
+          const seq = Math.max(1, Math.floor(Number(wsSettings.next_invoice_number || 1)));
+          const candidate = `${prefix}-${todayIso.slice(0, 4)}-${String(seq).padStart(4, "0")}`;
+          const { data: existingNum } = await admin
+            .from("invoices")
+            .select("id")
+            .eq("organization_id", orgId)
+            .eq("invoice_number", candidate)
+            .maybeSingle();
+          if (!existingNum) {
+            invoiceNumber = candidate;
+            await admin
+              .from("workshop_settings")
+              .update({ next_invoice_number: seq + 1, updated_at: new Date().toISOString() })
+              .eq("organization_id", orgId)
+              .eq("next_invoice_number", wsSettings.next_invoice_number);
+          }
+        }
 
         const { data: sale, error: saleErr } = await admin
           .from("sales")
@@ -1598,7 +1627,7 @@ export async function POST(request: NextRequest) {
             sale_id: sale.id,
             customer_id: customerId,
             issue_date: todayIso,
-            due_date: parsed.dueDate ?? null,
+            due_date: parsed.dueDate || todayIso,
             subtotal,
             discount_amount: discountAmount,
             total_amount: totalAmount,
@@ -1618,6 +1647,21 @@ export async function POST(request: NextRequest) {
             { status: 409 }
           );
         }
+
+        const rollbackPosDraft = async (decrementedIds: Array<{ id: string; prevOnHand: number; prevAvail: number }>) => {
+          for (const d of decrementedIds) {
+            await admin
+              .from("finished_products")
+              .update({ on_hand_qty: d.prevOnHand, available_qty: d.prevAvail, updated_at: new Date().toISOString() })
+              .eq("id", d.id)
+              .eq("organization_id", orgId);
+          }
+          await admin.from("finished_stock_movements").delete().eq("reference_type", "SALE").eq("reference_id", sale.id).eq("organization_id", orgId);
+          await admin.from("payments").delete().eq("invoice_id", invoice.id).eq("organization_id", orgId);
+          await admin.from("invoice_items").delete().eq("invoice_id", invoice.id);
+          await admin.from("invoices").delete().eq("id", invoice.id).eq("organization_id", orgId);
+          await admin.from("sales").delete().eq("id", sale.id).eq("organization_id", orgId);
+        };
 
         // Insert immutable invoice items first
         const invItemRows = parsed.items.map((item) => {
@@ -1643,8 +1687,7 @@ export async function POST(request: NextRequest) {
 
         const { error: invItemsErr } = await admin.from("invoice_items").insert(invItemRows);
         if (invItemsErr) {
-          await admin.from("invoices").delete().eq("id", invoice.id).eq("organization_id", orgId);
-          await admin.from("sales").delete().eq("id", sale.id).eq("organization_id", orgId);
+          await rollbackPosDraft([]);
           return NextResponse.json(
             { ok: false, error: { code: "DB_ERROR", message: "Failed to record invoice line items" } },
             { status: 500 }
@@ -1652,10 +1695,13 @@ export async function POST(request: NextRequest) {
         }
 
         // Decrement aggregated finished stock atomically per SKU with CAS
+        const decrementedLog: Array<{ id: string; prevOnHand: number; prevAvail: number }> = [];
         for (const [fpId, totalQty] of Array.from(qtyByFp.entries())) {
           const fp = fpMap.get(fpId)!;
-          const nextOnHand = Math.max(0, Number(fp.on_hand_qty ?? 0) - totalQty);
-          const nextAvail = Math.max(0, Number(fp.available_qty ?? 0) - totalQty);
+          const prevOnHand = Number(fp.on_hand_qty ?? 0);
+          const prevAvail = Number(fp.available_qty ?? 0);
+          const nextOnHand = Math.max(0, prevOnHand - totalQty);
+          const nextAvail = Math.max(0, prevAvail - totalQty);
 
           const { data: decrementedFp, error: decErr } = await admin
             .from("finished_products")
@@ -1672,11 +1718,14 @@ export async function POST(request: NextRequest) {
             .maybeSingle();
 
           if (decErr || !decrementedFp) {
+            await rollbackPosDraft(decrementedLog);
             return NextResponse.json(
               { ok: false, error: { code: "CONFLICT", message: "Insufficient or concurrently modified stock during checkout" } },
               { status: 409 }
             );
           }
+
+          decrementedLog.push({ id: fp.id, prevOnHand, prevAvail });
 
           const { error: fsmErr } = await admin.from("finished_stock_movements").insert({
             organization_id: orgId,
@@ -1691,6 +1740,7 @@ export async function POST(request: NextRequest) {
             reason: `POS Sale ${sale.sale_number}`,
           });
           if (fsmErr) {
+            await rollbackPosDraft(decrementedLog);
             return NextResponse.json(
               { ok: false, error: { code: "DB_ERROR", message: "Failed to record finished stock movement" } },
               { status: 500 }
@@ -1715,6 +1765,7 @@ export async function POST(request: NextRequest) {
             .select("*")
             .maybeSingle();
           if (payErr) {
+            await rollbackPosDraft(decrementedLog);
             return NextResponse.json(
               { ok: false, error: { code: "DB_ERROR", message: "Failed to record POS payment" } },
               { status: 500 }
@@ -1735,6 +1786,7 @@ export async function POST(request: NextRequest) {
             description: `Encaissement vente ${invoice.invoice_number}`,
           });
           if (cashErr) {
+            await rollbackPosDraft(decrementedLog);
             return NextResponse.json(
               { ok: false, error: { code: "DB_ERROR", message: "Failed to record POS cash movement" } },
               { status: 500 }
@@ -1750,7 +1802,7 @@ export async function POST(request: NextRequest) {
             .eq("organization_id", orgId)
             .maybeSingle();
           if (cust) {
-            const { error: custUpdErr } = await admin
+            await admin
               .from("customers")
               .update({
                 total_spent: roundMoney(Number(cust.total_spent ?? 0) + totalAmount),
@@ -1760,12 +1812,6 @@ export async function POST(request: NextRequest) {
               .eq("id", customerId)
               .eq("organization_id", orgId)
               .eq("total_spent", cust.total_spent);
-            if (custUpdErr) {
-              return NextResponse.json(
-                { ok: false, error: { code: "DB_ERROR", message: "Failed to update customer balance" } },
-                { status: 500 }
-              );
-            }
           }
         }
 

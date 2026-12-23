@@ -9,6 +9,7 @@ import { BlurText } from "@/components/react-bits/BlurText";
 import { AuthGateScreen } from "@/components/AuthGateScreen";
 import { AtelierEmptyState } from "@/components/ui/AtelierEmptyState";
 import { DashboardV14 } from "@/components/modules/DashboardV14";
+import { PAYMENT_METHOD_OPTIONS } from "@/components/ui/InvoiceBuilderModal";
 
 function TabSkeleton() {
   return (
@@ -146,11 +147,36 @@ export default function AtelierAppShell() {
   const [productionPreset, setProductionPreset] = useState<{ modelId: string; color?: string; size?: string } | null>(null);
 
   const [posCart, setPosCart] = useState<
-    Array<{ variantId: string; code: string; nameAr: string; nameFr: string; size: string; color: string; qty: number; unitPrice: number }>
+    Array<{
+      variantId: string;
+      code: string;
+      nameAr: string;
+      nameFr: string;
+      size: string;
+      color: string;
+      colorHex?: string;
+      stock: number;
+      qty: number;
+      unitPrice: number;
+      lineDiscount: number;
+    }>
   >([]);
   const [posCustomerId, setPosCustomerId] = useState<string>("");
   const [posDiscount, setPosDiscount] = useState<number>(0);
   const [posMethod, setPosMethod] = useState<string>("CASH");
+  const [posPaymentMode, setPosPaymentMode] = useState<"FULL" | "PARTIAL" | "UNPAID">("FULL");
+  const [posPartialPaid, setPosPartialPaid] = useState<number>(0);
+  const [posDueDate, setPosDueDate] = useState<string>(() => {
+    try {
+      return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Algiers" }).format(new Date());
+    } catch {
+      return new Date().toISOString().slice(0, 10);
+    }
+  });
+  const [posNotes, setPosNotes] = useState<string>("");
+  const [posSubmitting, setPosSubmitting] = useState<boolean>(false);
+  const [posError, setPosError] = useState<string>("");
+  const [posNotice, setPosNotice] = useState<string>("");
 
   const [previewInvoiceId, setPreviewInvoiceId] = useState<string | null>(null);
   const [printFormat, setPrintFormat] = useState<"a4" | "thermal">(state.workshop.defaultPrintFormat || "a4");
@@ -238,7 +264,19 @@ export default function AtelierAppShell() {
               }
               return [
                 ...prev,
-                { variantId: fp.id, code: fp.code, nameAr: fp.nameAr, nameFr: fp.nameFr, size: fp.size, color: fp.color, qty: 1, unitPrice: fp.price },
+                {
+                  variantId: fp.id,
+                  code: fp.code,
+                  nameAr: fp.nameAr,
+                  nameFr: fp.nameFr,
+                  size: fp.size,
+                  color: fp.color,
+                  colorHex: fp.colorHex || "",
+                  stock: Number(fp.stock || 0),
+                  qty: 1,
+                  unitPrice: Number(fp.price || 0),
+                  lineDiscount: 0,
+                },
               ];
             });
             setScanFeedback(isAr ? `تمت إضافة ${fp.code} إلى السلة` : `${fp.code} ajouté au panier`);
@@ -272,12 +310,23 @@ export default function AtelierAppShell() {
   }
 
   const addToPosCart = (fp: any) => {
-    if (fp.stock <= 0) return;
+    if (Number(fp.stock || 0) <= 0) return;
+    setPosError("");
     setPosCart((prev) => {
       const existing = prev.find((i) => i.variantId === fp.id);
       if (existing) {
-        if (existing.qty >= fp.stock) return prev;
-        return prev.map((i) => (i.variantId === fp.id ? { ...i, qty: i.qty + 1 } : i));
+        if (existing.qty >= fp.stock) {
+          setPosError(
+            t(
+              `الكمية المتوفرة من (${fp.color} • ${fp.size}) هي ${fp.stock} فقط.`,
+              `Stock disponible limité à ${fp.stock} pièce(s).`
+            )
+          );
+          return prev;
+        }
+        return prev.map((i) =>
+          i.variantId === fp.id ? { ...i, qty: i.qty + 1, stock: Number(fp.stock || i.stock) } : i
+        );
       }
       return [
         ...prev,
@@ -288,33 +337,91 @@ export default function AtelierAppShell() {
           nameFr: fp.nameFr,
           size: fp.size,
           color: fp.color,
+          colorHex: fp.colorHex || "",
+          stock: Number(fp.stock || 0),
           qty: 1,
-          unitPrice: fp.price,
+          unitPrice: Number(fp.price || 0),
+          lineDiscount: 0,
         },
       ];
     });
+    setPosNotice(
+      t(
+        `تمت إضافة ${fp.nameAr || fp.nameFr} (${fp.color} • ${fp.size}) إلى الفاتورة`,
+        `${fp.nameFr || fp.nameAr} (${fp.size}) ajouté au panier`
+      )
+    );
+    window.setTimeout(() => setPosNotice(""), 2000);
+  };
+
+  const updatePosCartQty = (variantId: string, nextQty: number) => {
+    setPosError("");
+    setPosCart((prev) =>
+      prev
+        .map((i) => {
+          if (i.variantId !== variantId) return i;
+          const clamped = Math.max(0, Math.min(i.stock, Math.round(nextQty || 0)));
+          return { ...i, qty: clamped };
+        })
+        .filter((i) => i.qty > 0)
+    );
   };
 
   const removeFromPosCart = (variantId: string) => {
+    setPosError("");
     setPosCart((prev) => prev.filter((i) => i.variantId !== variantId));
   };
 
-  const posSubtotal = posCart.reduce((acc, item) => acc + item.qty * item.unitPrice, 0);
-  const posNetTotal = Math.max(0, posSubtotal - posDiscount);
+  const posSubtotal = posCart.reduce((acc, item) => acc + Math.max(0, item.qty * item.unitPrice - (item.lineDiscount || 0)), 0);
+  const posNetTotal = Math.max(0, posSubtotal - Math.min(posSubtotal, posDiscount));
+  const posPaidAmount =
+    posPaymentMode === "FULL"
+      ? posNetTotal
+      : posPaymentMode === "UNPAID"
+        ? 0
+        : Math.max(0, Math.min(posNetTotal, Number(posPartialPaid) || 0));
 
   const handleCheckoutPos = async () => {
-    if (posCart.length === 0) return;
-    const res = await completeSale({
-      customerId: posCustomerId || "WALKIN",
-      items: posCart,
-      discount: posDiscount,
-      paidAmount: posNetTotal,
-      method: posMethod,
-    });
-    if (res?.ok) {
-      setPosCart([]);
-      setPosDiscount(0);
-      setActiveTab("invoices");
+    if (posCart.length === 0 || posSubmitting) return;
+    setPosSubmitting(true);
+    setPosError("");
+    try {
+      const res = await completeSale({
+        customerId: posCustomerId || "WALKIN",
+        items: posCart,
+        discount: Math.min(posSubtotal, posDiscount),
+        paidAmount: posPaidAmount,
+        method: posMethod,
+        dueDate: posDueDate,
+        notes: posNotes.trim() || undefined,
+      });
+      if (res?.ok) {
+        const newInvId = res?.data?.result?.invoice?.id;
+        setPosCart([]);
+        setPosDiscount(0);
+        setPosPaymentMode("FULL");
+        setPosPartialPaid(0);
+        setPosNotes("");
+        setPosError("");
+        setActiveTab("invoices");
+        if (typeof newInvId === "string" && newInvId) {
+          setPreviewInvoiceId(newInvId);
+        }
+      } else {
+        const code = res?.data?.error?.code;
+        setPosError(
+          code === "INSUFFICIENT_STOCK"
+            ? t("الكمية المطلوبة غير متوفرة في المخزون.", "Stock insuffisant pour valider la vente.")
+            : code === "INVALID_DISCOUNT"
+              ? t("التخفيض أكبر من إجمالي السلة.", "La remise dépasse le sous-total.")
+              : t(
+                  `تعذر إصدار الفاتورة${code ? ` (${code})` : ""}. حاول مجدداً أو تحقق من الصلاحيات.`,
+                  `Échec de validation${code ? ` (${code})` : ""}.`
+                )
+        );
+      }
+    } finally {
+      setPosSubmitting(false);
     }
   };
 
@@ -520,13 +627,13 @@ export default function AtelierAppShell() {
           {toastError && (
             <div
               role="alert"
-              className="rounded-xl border border-[var(--v14-alert)]/30 bg-[var(--v14-alert-soft)] px-4 py-3 text-xs font-medium text-[var(--v14-alert)] flex items-center justify-between gap-2"
+              className="fixed bottom-20 md:bottom-6 inset-x-4 md:inset-x-auto md:end-6 md:max-w-md z-[70] rounded-xl border border-[var(--v14-alert)]/40 bg-[var(--v14-card)] shadow-2xl px-4 py-3 text-xs font-semibold text-[var(--v14-alert)] flex items-center justify-between gap-2"
             >
-              <div className="flex items-center gap-2">
-                <LucideIcon name="AlertTriangle" size={15} />
+              <div className="flex items-center gap-2 min-w-0">
+                <LucideIcon name="AlertTriangle" size={16} className="shrink-0" />
                 <span>{toastError}</span>
               </div>
-              <button type="button" onClick={clearToastError} aria-label="Close">
+              <button type="button" onClick={clearToastError} aria-label="Close" className="shrink-0 p-1">
                 <LucideIcon name="X" size={14} />
               </button>
             </div>
@@ -717,7 +824,19 @@ export default function AtelierAppShell() {
               </div>
 
               <div className="p-5 rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] shadow-[var(--v14-shadow)] space-y-4">
-                <h2 className="text-sm font-bold text-[var(--color-text)]">{t("سلة المبيعات POS", "Panier POS")}</h2>
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold text-[var(--color-text)]">{t("سلة المبيعات / الفاتورة", "Panier POS / Facture")}</h2>
+                  <span className="px-2 py-0.5 rounded-full bg-[#64283E] text-[#F4EEE7] text-[10px] font-mono font-bold">
+                    {posCart.reduce((s, x) => s + x.qty, 0)}
+                  </span>
+                </div>
+
+                {posNotice && (
+                  <div className="rounded-xl border border-[#166534]/30 bg-[var(--v14-positive-soft)] px-3 py-2 text-[11px] font-semibold text-[var(--v14-positive)]">
+                    {posNotice}
+                  </div>
+                )}
+
                 <div className="space-y-2.5 text-xs">
                   <div>
                     <label htmlFor="pos-customer" className="block text-[11px] font-semibold mb-1 text-[var(--v14-ink-muted)]">
@@ -727,70 +846,180 @@ export default function AtelierAppShell() {
                       id="pos-customer"
                       value={posCustomerId}
                       onChange={(e) => setPosCustomerId(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)] text-[var(--color-text)]"
+                      className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)] text-[var(--color-text)]"
                     >
                       <option value="">{t("زبونة عابرة (بدون ملف)", "Cliente de passage")}</option>
                       {state.customers.map((c: any) => (
                         <option key={c.id} value={c.id}>
-                          {c.name}
+                          {c.name} {c.phone ? `— ${c.phone}` : ""}
                         </option>
                       ))}
                     </select>
                   </div>
 
-                  <div>
-                    <label htmlFor="pos-method" className="block text-[11px] font-semibold mb-1 text-[var(--v14-ink-muted)]">
-                      {t("طريقة الدفع", "Mode de paiement")}
-                    </label>
-                    <select
-                      id="pos-method"
-                      value={posMethod}
-                      onChange={(e) => setPosMethod(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)] text-[var(--color-text)]"
-                    >
-                      <option value="CASH">{t("نقداً (Espèces)", "Espèces")}</option>
-                      <option value="CIB">{t("بطاقة CIB", "Carte CIB")}</option>
-                      <option value="EDAHABIA">{t("الذهبية Edahabia", "Edahabia")}</option>
-                      <option value="BANK_TRANSFER">{t("تحويل بنكي", "Virement bancaire")}</option>
-                    </select>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-2.5">
+                    <div>
+                      <label htmlFor="pos-method" className="block text-[11px] font-semibold mb-1 text-[var(--v14-ink-muted)]">
+                        {t("طريقة الدفع", "Mode de paiement")}
+                      </label>
+                      <select
+                        id="pos-method"
+                        value={posMethod}
+                        onChange={(e) => setPosMethod(e.target.value)}
+                        className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)] text-[var(--color-text)]"
+                      >
+                        {PAYMENT_METHOD_OPTIONS.map((m) => (
+                          <option key={m.value} value={m.value}>
+                            {isAr ? m.ar : m.fr}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label htmlFor="pos-discount" className="block text-[11px] font-semibold mb-1 text-[var(--v14-ink-muted)]">
+                        {t("التخفيض (د.ج)", "Remise (DZD)")}
+                      </label>
+                      <input
+                        id="pos-discount"
+                        type="number"
+                        min={0}
+                        max={posSubtotal}
+                        value={posDiscount}
+                        onChange={(e) => setPosDiscount(Math.max(0, Number(e.target.value) || 0))}
+                        className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)] text-[var(--color-text)] font-mono tabular-nums"
+                      />
+                    </div>
                   </div>
 
-                  <div>
-                    <label htmlFor="pos-discount" className="block text-[11px] font-semibold mb-1 text-[var(--v14-ink-muted)]">
-                      {t("التخفيض (د.ج)", "Remise (DZD)")}
-                    </label>
-                    <input
-                      id="pos-discount"
-                      type="number"
-                      min={0}
-                      value={posDiscount}
-                      onChange={(e) => setPosDiscount(Math.max(0, Number(e.target.value) || 0))}
-                      className="w-full px-3 py-2 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)] text-[var(--color-text)] tabular-nums"
-                    />
+                  <div className="space-y-1.5">
+                    <span className="block text-[11px] font-semibold text-[var(--v14-ink-muted)]">
+                      {t("حالة الدفع", "Règlement")}
+                    </span>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          { k: "FULL", ar: "كامل", fr: "Payée" },
+                          { k: "PARTIAL", ar: "جزئي", fr: "Acompte" },
+                          { k: "UNPAID", ar: "آجل", fr: "Crédit" },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.k}
+                          type="button"
+                          onClick={() => {
+                            setPosPaymentMode(opt.k);
+                            if (opt.k === "PARTIAL" && posPartialPaid === 0) {
+                              setPosPartialPaid(Math.round(posNetTotal / 2));
+                            }
+                          }}
+                          className={`min-h-[34px] rounded-xl border text-[11px] font-semibold transition-colors ${
+                            posPaymentMode === opt.k
+                              ? "bg-[#64283E] text-[#F4EEE7] border-[#64283E]"
+                              : "bg-[var(--color-background)] border-[var(--v14-border)]"
+                          }`}
+                        >
+                          {isAr ? opt.ar : opt.fr}
+                        </button>
+                      ))}
+                    </div>
+                    {posPaymentMode === "PARTIAL" && (
+                      <input
+                        type="number"
+                        min={0}
+                        max={posNetTotal}
+                        value={posPartialPaid}
+                        onChange={(e) => setPosPartialPaid(Math.max(0, Math.min(posNetTotal, Number(e.target.value) || 0)))}
+                        placeholder={t("المبلغ المدفوع الآن", "Montant payé")}
+                        className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)] font-mono tabular-nums"
+                      />
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2">
+                    <div>
+                      <label htmlFor="pos-due" className="block text-[11px] font-semibold mb-1 text-[var(--v14-ink-muted)]">
+                        {t("تاريخ الاستحقاق", "Échéance")}
+                      </label>
+                      <input
+                        id="pos-due"
+                        type="date"
+                        value={posDueDate}
+                        onChange={(e) => setPosDueDate(e.target.value)}
+                        className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)] font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="pos-notes" className="block text-[11px] font-semibold mb-1 text-[var(--v14-ink-muted)]">
+                        {t("ملاحظات الفاتورة (اختياري)", "Notes (opt.)")}
+                      </label>
+                      <input
+                        id="pos-notes"
+                        value={posNotes}
+                        onChange={(e) => setPosNotes(e.target.value)}
+                        placeholder={t("تسليم، تعديل أو ملاحظة للزبونة...", "Livraison, retouches...")}
+                        className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)]"
+                      />
+                    </div>
                   </div>
                 </div>
 
-                <div className="divide-y divide-[var(--v14-border-subtle)] max-h-60 overflow-y-auto">
+                <div className="divide-y divide-[var(--v14-border-subtle)] max-h-72 overflow-y-auto">
                   {posCart.length === 0 ? (
                     <p className="text-xs text-[var(--v14-ink-muted)] py-4 text-center">
                       {t("السلة فارغة — أضف قطعاً من القائمة.", "Panier vide.")}
                     </p>
                   ) : (
                     posCart.map((item) => (
-                      <div key={item.variantId} className="py-2 flex items-center justify-between gap-2 text-xs">
-                        <div className="min-w-0">
-                          <div className="font-semibold truncate text-[var(--color-text)]">{isAr ? item.nameAr : item.nameFr}</div>
-                          <div className="text-[var(--v14-ink-muted)] font-mono tabular-nums">
-                            {item.qty} × {formatDZD(item.unitPrice, lang)}
+                      <div key={item.variantId} className="py-2.5 space-y-2 text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-semibold flex items-center gap-1.5 text-[var(--color-text)]">
+                              {item.colorHex && (
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full border border-black/20 shrink-0"
+                                  style={{ backgroundColor: item.colorHex }}
+                                />
+                              )}
+                              <span className="truncate">{isAr ? item.nameAr : item.nameFr}</span>
+                            </div>
+                            <div className="text-[10px] font-mono text-[var(--v14-ink-muted)] mt-0.5">
+                              {item.color} • {t("مقاس", "T.")} {item.size} • {item.code}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => removeFromPosCart(item.variantId)}
+                            aria-label={t("حذف", "Supprimer")}
+                            className="p-1.5 text-[var(--v14-alert)] hover:bg-[var(--v14-alert-soft)] rounded-lg transition-colors shrink-0"
+                          >
+                            <LucideIcon name="Trash2" size={14} />
+                          </button>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => updatePosCartQty(item.variantId, item.qty - 1)}
+                              className="w-7 h-7 rounded-lg border border-[var(--v14-border)] bg-[var(--color-background)] font-bold"
+                            >
+                              −
+                            </button>
+                            <span className="w-8 text-center font-mono font-bold tabular-nums">{item.qty}</span>
+                            <button
+                              type="button"
+                              disabled={item.qty >= item.stock}
+                              onClick={() => updatePosCartQty(item.variantId, item.qty + 1)}
+                              className="w-7 h-7 rounded-lg border border-[var(--v14-border)] bg-[var(--color-background)] font-bold disabled:opacity-40"
+                            >
+                              +
+                            </button>
+                          </div>
+                          <div className="font-mono tabular-nums text-[var(--v14-ink-muted)]">
+                            {formatDZD(item.qty * item.unitPrice, lang)}
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => removeFromPosCart(item.variantId)}
-                          className="p-1.5 text-[var(--v14-alert)] hover:bg-[var(--v14-alert-soft)] rounded-lg transition-colors"
-                        >
-                          <LucideIcon name="Trash2" size={14} />
-                        </button>
                       </div>
                     ))
                   )}
@@ -801,19 +1030,45 @@ export default function AtelierAppShell() {
                     <span className="text-[var(--v14-ink-muted)]">{t("المجموع الفرعي", "Sous-total")}</span>
                     <span className="font-mono tabular-nums">{formatDZD(posSubtotal, lang)}</span>
                   </div>
+                  {posDiscount > 0 && (
+                    <div className="flex justify-between text-[var(--v14-alert)]">
+                      <span>{t("التخفيض", "Remise")}</span>
+                      <span className="font-mono tabular-nums">-{formatDZD(Math.min(posSubtotal, posDiscount), lang)}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between font-bold text-sm text-[var(--accent)]">
                     <span>{t("الصافي للدفع", "Net à payer")}</span>
                     <span className="font-mono tabular-nums">{formatDZD(posNetTotal, lang)}</span>
                   </div>
+                  {posPaymentMode !== "FULL" && (
+                    <div className="flex justify-between text-[11px] font-mono tabular-nums">
+                      <span>{t("المدفوع:", "Payé:")} {formatDZD(posPaidAmount, lang)}</span>
+                      <span className="text-[var(--v14-alert)] font-bold">
+                        {t("المتبقي:", "Reste:")} {formatDZD(Math.max(0, posNetTotal - posPaidAmount), lang)}
+                      </span>
+                    </div>
+                  )}
                 </div>
+
+                {posError && (
+                  <div
+                    role="alert"
+                    className="rounded-xl border border-[var(--v14-alert)]/35 bg-[var(--v14-alert-soft)] px-3 py-2.5 text-xs font-semibold text-[var(--v14-alert)] flex items-center gap-2"
+                  >
+                    <LucideIcon name="AlertTriangle" size={14} className="shrink-0" />
+                    <span>{posError}</span>
+                  </div>
+                )}
 
                 <button
                   type="button"
-                  disabled={posCart.length === 0}
+                  disabled={posCart.length === 0 || posSubmitting}
                   onClick={handleCheckoutPos}
                   className="w-full min-h-[44px] py-2.5 rounded-xl bg-[#64283E] hover:bg-[#4E1F30] disabled:opacity-40 text-[#F4EEE7] text-xs font-bold transition-colors"
                 >
-                  {t("تأكيد البيع وإصدار الفاتورة", "Valider la vente & Facturer")}
+                  {posSubmitting
+                    ? t("جاري إصدار الفاتورة...", "Émission en cours...")
+                    : t("تأكيد البيع وإصدار الفاتورة", "Valider la vente & Facturer")}
                 </button>
               </div>
             </div>
@@ -831,6 +1086,8 @@ export default function AtelierAppShell() {
               setPrintFormat={setPrintFormat}
               onCancelSale={cancelSale}
               onUpdateSaleNotes={updateSaleNotes}
+              onCreateSale={canAccessPos ? completeSale : undefined}
+              onAddCustomer={addCustomer}
             />
           )}
 

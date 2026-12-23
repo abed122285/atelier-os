@@ -754,12 +754,22 @@ export function SettingsProView({
               </div>
               <div className={`${identity.defaultPrintFormat === "thermal" ? "max-w-[260px] mx-auto" : ""} border border-dashed border-[#C5B2A7] rounded-xl p-4 space-y-3`}>
                 <div className="flex items-start justify-between gap-2 border-b-2 border-[#64283E] pb-2.5">
-                  <div>
-                    <div className="font-bold text-sm">{isAr ? identity.workshopNameAr : identity.workshopNameFr}</div>
-                    <div className="text-[10px] text-[#6B5A56]">{isAr ? identity.addressAr : identity.addressFr}</div>
-                    {identity.phone && <div className="text-[10px] font-mono text-[#6B5A56]">{identity.phone}</div>}
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-lg bg-[#64283E] p-1 flex items-center justify-center shrink-0">
+                      <img
+                        src={state.workshop.logoUrl || "/assets/logo_af_crest.webp"}
+                        alt="Logo"
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-bold text-sm truncate">{identity.workshopNameAr || identity.workshopNameFr}</div>
+                      <div className="text-[9px] uppercase tracking-wider text-[#64283E] truncate">{identity.workshopNameFr}</div>
+                      <div className="text-[10px] text-[#6B5A56] truncate">{isAr ? identity.addressAr : identity.addressFr}</div>
+                      {identity.phone && <div className="text-[10px] font-mono text-[#6B5A56]">{identity.phone}</div>}
+                    </div>
                   </div>
-                  <div className="text-end font-mono text-[10px]">
+                  <div className="text-end font-mono text-[10px] shrink-0">
                     <div className="font-bold text-[#64283E]">
                       {identity.invoicePrefix}-{new Date().getFullYear()}-{String(identity.nextInvoiceNumber).padStart(4, "0")}
                     </div>
