@@ -72,7 +72,7 @@ export function InvoiceA4Template({
         display: "flex",
         flexDirection: "column",
         justifyContent: "space-between",
-        fontFamily: '"Plus Jakarta Sans", Arial, Helvetica, sans-serif',
+        fontFamily: '"Plus Jakarta Sans", "IBM Plex Sans Arabic", Arial, Helvetica, sans-serif',
         fontVariantNumeric: "tabular-nums",
         WebkitPrintColorAdjust: "exact",
         printColorAdjust: "exact",
