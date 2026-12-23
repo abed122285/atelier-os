@@ -16,6 +16,7 @@ import { AtelierEmptyState } from "@/components/ui/AtelierEmptyState";
 import { BarcodeSvg } from "@/components/ui/BarcodeSvg";
 import { ModelImagesState, MultiAngleImageUploader } from "@/components/ui/MultiAngleImageUploader";
 import { ProductQrModal } from "@/components/ui/ProductQrCard";
+import { InlineCategoryField } from "@/components/ui/InlineCategoryField";
 import { buildPublicProductUrl, generateQrDataUrl } from "@/lib/qr";
 
 interface ModelsCatalogProps {
@@ -26,6 +27,9 @@ interface ModelsCatalogProps {
   updateModel: (payload: any) => Promise<{ ok: boolean } | void>;
   archiveModel: (id: string) => Promise<{ ok: boolean } | void>;
   upsertColor: (payload: any) => Promise<{ ok: boolean } | void>;
+  upsertCategory?: (payload: any) => Promise<{ ok: boolean; data?: any } | void>;
+  deleteCategory?: (id: string) => Promise<{ ok: boolean; data?: any } | void>;
+  canManageCategories?: boolean;
   onLaunchProduction?: (modelId: string, color?: string, size?: string) => void;
 }
 
@@ -45,6 +49,9 @@ export function ModelsCatalogView({
   updateModel,
   archiveModel,
   upsertColor,
+  upsertCategory,
+  deleteCategory,
+  canManageCategories = false,
   onLaunchProduction,
 }: ModelsCatalogProps) {
   const isAr = lang === "ar";
@@ -530,20 +537,18 @@ export function ModelsCatalogView({
                 style={{ borderColor: "var(--border)" }}
               />
             </div>
-            <div>
-              <label className="block font-semibold mb-1">{t("الفئة", "Catégorie")}</label>
-              <select
+            <div className="sm:col-span-2 lg:col-span-1">
+              <InlineCategoryField
+                categories={state.categories || []}
+                domain="MODEL"
                 value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border bg-transparent"
-                style={{ borderColor: "var(--border)" }}
-              >
-                {allCategories.map((c: any) => (
-                  <option key={c.id} value={c.id}>
-                    {isAr ? c.nameAr : c.nameFr}
-                  </option>
-                ))}
-              </select>
+                onChange={setCategory}
+                lang={lang}
+                t={t}
+                canManage={canManageCategories}
+                onUpsertCategory={upsertCategory}
+                onDeleteCategory={deleteCategory}
+              />
             </div>
             <div>
               <label className="block font-semibold mb-1">{t("تكلفة اليد العاملة (د.ج)", "Main d'œuvre (DZD)")}</label>

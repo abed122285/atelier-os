@@ -19,6 +19,7 @@ import { LucideIcon } from "@/components/icons/LucideIcons";
 import { SpotlightCard } from "@/components/react-bits/SpotlightCard";
 import { CountUp } from "@/components/react-bits/CountUp";
 import { AtelierModal } from "@/components/ui/AtelierModal";
+import { InlineCategoryField } from "@/components/ui/InlineCategoryField";
 
 interface ModuleSharedProps {
   state: any;
@@ -275,6 +276,9 @@ export function InventoryView({
   addMaterial,
   updateMaterial,
   adjustStock,
+  upsertCategory,
+  deleteCategory,
+  canManageCategories = false,
 }: {
   filteredMaterials: MaterialItem[];
   state?: any;
@@ -282,6 +286,9 @@ export function InventoryView({
   t: (ar: string, fr: string) => string;
   addMaterial: (m: any) => Promise<{ ok: boolean } | void>;
   updateMaterial: (m: any) => Promise<{ ok: boolean } | void>;
+  upsertCategory?: (payload: any) => Promise<{ ok: boolean; data?: any } | void>;
+  deleteCategory?: (id: string) => Promise<{ ok: boolean; data?: any } | void>;
+  canManageCategories?: boolean;
   adjustStock: (
     id: string,
     delta: number,
@@ -415,6 +422,19 @@ export function InventoryView({
           <input required placeholder={t("الاسم بالعربية *", "Nom AR *")} value={form.nameAr} onChange={(e) => setForm({ ...form, nameAr: e.target.value })} className="px-3 py-2 rounded-xl border bg-transparent" style={{ borderColor: "var(--border)" }} />
           <input placeholder={t("الاسم بالفرنسية", "Nom FR")} value={form.nameFr} onChange={(e) => setForm({ ...form, nameFr: e.target.value })} className="px-3 py-2 rounded-xl border bg-transparent" style={{ borderColor: "var(--border)" }} />
           <input placeholder={t("الكود SKU", "Code SKU")} value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} className="px-3 py-2 rounded-xl border bg-transparent font-mono" style={{ borderColor: "var(--border)" }} />
+          <div className="sm:col-span-2 lg:col-span-2">
+            <InlineCategoryField
+              categories={state?.categories || []}
+              domain="MATERIAL"
+              value={form.category}
+              onChange={(catId) => setForm({ ...form, category: catId })}
+              lang={lang}
+              t={t}
+              canManage={canManageCategories}
+              onUpsertCategory={upsertCategory}
+              onDeleteCategory={deleteCategory}
+            />
+          </div>
           <select value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} className="px-3 py-2 rounded-xl border bg-transparent" style={{ borderColor: "var(--border)" }}>
             {units.map((u: any) => <option key={u.code} value={u.code}>{isAr ? u.nameAr : u.nameFr} ({u.code})</option>)}
           </select>

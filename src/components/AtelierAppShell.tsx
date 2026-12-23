@@ -330,6 +330,11 @@ export default function AtelierAppShell() {
     authUser.roleCode === "OWNER_ADMIN" ||
     (authUser.permissions || []).includes("sales.create");
 
+  const canManageCategories =
+    authUser.accountType === "OWNER" ||
+    authUser.roleCode === "OWNER_ADMIN" ||
+    (authUser.permissions || []).includes("settings.manage");
+
   return (
     <MotionConfig reducedMotion="user">
     <div
@@ -535,10 +540,10 @@ export default function AtelierAppShell() {
           <AnimatePresence mode="wait">
           <motion.div
             key={activeTab}
-            initial={{ opacity: 0, y: 5 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -3 }}
-            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.14 }}
             className="space-y-6"
           >
           {activeTab === "dashboard" && (
@@ -560,6 +565,9 @@ export default function AtelierAppShell() {
               addMaterial={addMaterial}
               updateMaterial={updateMaterial}
               adjustStock={adjustStock}
+              upsertCategory={upsertCategory}
+              deleteCategory={deleteCategory}
+              canManageCategories={canManageCategories}
             />
           )}
 
@@ -587,6 +595,9 @@ export default function AtelierAppShell() {
               updateModel={updateModel}
               archiveModel={archiveModel}
               upsertColor={upsertColor}
+              upsertCategory={upsertCategory}
+              deleteCategory={deleteCategory}
+              canManageCategories={canManageCategories}
               onLaunchProduction={(modelId, color, size) => {
                 setProductionPreset({ modelId, color, size });
                 setActiveTab("production");
