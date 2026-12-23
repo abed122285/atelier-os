@@ -175,6 +175,7 @@ export interface InvoiceItemRecord {
   refunded?: number;
   method: string;
   status: string;
+  qrVerifyPath?: string;
   items: Array<{
     variantId: string;
     code: string;
@@ -614,6 +615,7 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
                 refunded: Number(inv.refunded_amount ?? 0),
                 method: payMatch?.payment_method || "CASH",
                 status: inv.payment_status || "UNPAID",
+                qrVerifyPath: typeof inv.qr_verify_path === "string" ? inv.qr_verify_path : "",
                 items: Array.isArray(inv.invoice_items)
                   ? inv.invoice_items.map((it: any) => ({
                       variantId: it.finished_product_id || it.id,

@@ -5,6 +5,7 @@ import { requireAuthenticatedUser, requirePermission } from "@/lib/auth";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { evaluateAnyUserPermission, evaluateUserPermission, PermissionCode, AtelierSessionUser } from "@/lib/rbac";
 import { enforceRateLimit } from "@/lib/rateLimit";
+import { buildInvoiceVerifyPath } from "@/lib/invoice-qr-token";
 import { Json } from "@/types/supabase";
 import {
   calculateInvoicePaymentStatus,
@@ -284,9 +285,13 @@ export async function GET(request: NextRequest) {
     const sales = canViewSales
       ? (await admin.from("sales").select("*").eq("organization_id", orgId).order("created_at", { ascending: false })).data || []
       : [];
-    const invoices = canViewInvoices || canViewSales
+    const rawInvoices = canViewInvoices || canViewSales
       ? (await admin.from("invoices").select("*, invoice_items(*)").eq("organization_id", orgId).order("created_at", { ascending: false })).data || []
       : [];
+    const invoices = rawInvoices.map((inv) => ({
+      ...inv,
+      qr_verify_path: buildInvoiceVerifyPath(inv.id),
+    }));
     const payments = canViewInvoices
       ? (await admin.from("payments").select("*").eq("organization_id", orgId).order("created_at", { ascending: false })).data || []
       : [];

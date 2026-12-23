@@ -203,7 +203,15 @@ export function InvoicesView({
   const previewQrCode = previewInv
     ? resolveModelCodeForItem(previewInv.items?.[0]) || previewInv.invoiceNumber || previewInv.id
     : "";
-  const previewQrPayload = previewQrCode ? buildPublicProductUrl(previewQrCode) : "";
+  const previewQrPath =
+    previewInv && typeof previewInv.qrVerifyPath === "string" ? previewInv.qrVerifyPath : "";
+  const previewQrPayload = previewQrPath
+    ? typeof window !== "undefined"
+      ? `${window.location.origin}${previewQrPath}`
+      : previewQrPath
+    : previewQrCode
+      ? buildPublicProductUrl(previewQrCode)
+      : "";
 
   useEffect(() => {
     let active = true;
@@ -270,7 +278,16 @@ export function InvoicesView({
     const cust = getCustomerDisplay(inv.customerId);
     const pill = getStatusPill(inv.status, t);
     const firstModelCode = resolveModelCodeForItem(inv.items?.[0]) || inv.invoiceNumber || inv.id;
-    const qrDataUrl = await generateQrDataUrl(buildPublicProductUrl(firstModelCode), { size: 180, margin: 1 });
+    const thermalQrTarget =
+      typeof inv.qrVerifyPath === "string" && inv.qrVerifyPath
+        ? `${window.location.origin}${inv.qrVerifyPath}`
+        : buildPublicProductUrl(firstModelCode);
+    const qrDataUrl = await generateQrDataUrl(thermalQrTarget, {
+      size: 240,
+      darkColor: "#000000",
+      lightColor: "#FFFFFF",
+      margin: 1,
+    });
     const remaining = Math.max(0, Number(inv.total || 0) - Number(inv.paid || 0));
 
     openPrintableInvoice({
@@ -613,6 +630,17 @@ export function InvoicesView({
                 </button>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                {previewQrPath && (
+                  <a
+                    href={previewQrPayload}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-h-[38px] px-3 rounded-xl border border-[var(--v14-border)] hover:bg-[var(--v14-pill-bg)] font-semibold flex items-center gap-1.5 transition-colors"
+                  >
+                    <LucideIcon name="ExternalLink" size={14} />
+                    <span>{t("رابط الفاتورة", "Lien QR")}</span>
+                  </a>
+                )}
                 {printFormat === "a4" && (
                   <button
                     type="button"
@@ -800,7 +828,16 @@ export function InvoicesView({
                     <div className="text-[11px] text-[#6B5A56] text-start">
                       {isAr ? state.workshop.invoiceFooterAr : state.workshop.invoiceFooterFr}
                     </div>
-                    {previewQrCode && <ProductQrThumb code={previewQrCode} size={56} />}
+                    {previewQrDataUrl ? (
+                      <img
+                        src={previewQrDataUrl}
+                        alt={`QR ${previewInv.invoiceNumber || previewInv.id}`}
+                        style={{ width: "56px", height: "56px", imageRendering: "pixelated" }}
+                        className="shrink-0 bg-white p-0.5 rounded border border-[#C5B2A7]/50"
+                      />
+                    ) : (
+                      previewQrCode && <ProductQrThumb code={previewQrCode} size={56} />
+                    )}
                   </div>
                 </div>
               </div>
