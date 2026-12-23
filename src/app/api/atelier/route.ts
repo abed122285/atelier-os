@@ -2201,7 +2201,7 @@ export async function POST(request: NextRequest) {
             .from("workshop_settings")
             .insert({
               organization_id: orgId,
-              workshop_name_ar: parsed.workshopNameAr || "دار عفاف الأصلي للأزياء الراقية",
+              workshop_name_ar: parsed.workshopNameAr || "ورشة عفاف الاصلي",
               workshop_name_fr: parsed.workshopNameFr || "Maison AFAF EL ASSLI Haute Couture",
               phone: parsed.phone ?? null,
               address_ar: parsed.addressAr ?? null,

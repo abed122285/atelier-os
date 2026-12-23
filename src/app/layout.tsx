@@ -2,7 +2,7 @@ import "./globals.css";
 import React from "react";
 
 export const metadata = {
-  title: "ATELIER OS — AFAF EL ASLI | دار عفاف الأصلي للأزياء الراقية",
+  title: "ATELIER OS — AFAF EL ASLI | ورشة عفاف الاصلي",
   description: "Minimalist Couture & Workshop ERP for Maison AFAF EL ASLI (عفاف الأصلي) — Atelier Wine Edition",
 };
 

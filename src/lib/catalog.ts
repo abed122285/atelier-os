@@ -697,7 +697,7 @@ export function openPrintableInvoice(params: {
       ${!isThermal ? `<div class="sig-row"><div class="sig-box">${isAr ? "توقيع الدار / Cachet" : "Signature Maison"}</div><div class="sig-box">${isAr ? "توقيع الزبونة / Client" : "Signature Client"}</div></div>` : ""}
 
       <div class="footer">
-        <div>${escapeHtml(params.footer || (isAr ? "شكراً لثقتكم بدار عفاف الأصلي للأزياء الراقية" : "Merci pour votre confiance — Maison AFAF EL ASLI"))}</div>
+        <div>${escapeHtml(params.footer || (isAr ? "شكراً لثقتكم بورشة عفاف الاصلي" : "Merci pour votre confiance — Maison AFAF EL ASLI"))}</div>
         ${safeQr}
       </div>
     </div>

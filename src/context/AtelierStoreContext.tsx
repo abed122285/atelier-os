@@ -30,8 +30,11 @@ export function getAlgiersDateIso(d: Date = new Date()): string {
 }
 
 export function formatDZD(amount: number, lang: Language = "ar"): string {
-  const rounded = Math.round(Number(amount) || 0);
-  const formatted = new Intl.NumberFormat(lang === "ar" ? "ar-DZ" : "fr-DZ").format(rounded);
+  const num = Number(amount);
+  const rounded = Math.round(Number.isFinite(num) ? num : 0);
+  const isNeg = rounded < 0;
+  const digits = String(Math.abs(rounded)).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00A0");
+  const formatted = `${isNeg ? "-" : ""}${digits}`;
   return lang === "ar" ? `${formatted} د.ج` : `${formatted} DZD`;
 }
 
@@ -242,8 +245,8 @@ export interface AuthUserSession {
 
 const EMPTY_STATE = {
   workshop: {
-    name: "دار عفاف الأصلي للأزياء الراقية — Maison AFAF EL ASSLI",
-    nameAr: "دار عفاف الأصلي للأزياء الراقية",
+    name: "ورشة عفاف الاصلي — Maison AFAF EL ASSLI",
+    nameAr: "ورشة عفاف الاصلي",
     nameFr: "Maison AFAF EL ASSLI Haute Couture",
     city: "الجزائر العاصمة — Alger",
     currency: "DZD",
@@ -262,7 +265,7 @@ const EMPTY_STATE = {
     invoicePrefix: "INV",
     nextInvoiceNumber: 1,
     defaultPaymentTerms: "IMMEDIATE",
-    invoiceFooterAr: "شكراً لاختياركم دار عفاف الأصلي للأزياء الراقية",
+    invoiceFooterAr: "شكراً لاختياركم ورشة عفاف الاصلي",
     invoiceFooterFr: "Merci de votre confiance — Maison AFAF EL ASSLI",
     defaultPrintFormat: "a4" as "a4" | "thermal",
     thermalWidthMm: 80,

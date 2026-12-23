@@ -479,7 +479,7 @@ export default function AtelierAppShell() {
                   AFAF EL ASLI
                 </div>
                 <div className="text-[11px] text-[#E4D0AE] truncate">
-                  {t("دار عفاف الأصلي • ATELIER OS", "Haute Couture • ATELIER OS")}
+                  {t("ورشة عفاف الاصلي • ATELIER OS", "Haute Couture • ATELIER OS")}
                 </div>
               </div>
             )}
@@ -623,7 +623,7 @@ export default function AtelierAppShell() {
           </div>
         </header>
 
-        <main className="flex-1 p-4 lg:p-6 space-y-6 max-w-[1600px] w-full mx-auto">
+        <main className="flex-1 p-4 pb-24 md:pb-6 lg:p-6 space-y-6 max-w-[1600px] w-full mx-auto">
           {toastError && (
             <div
               role="alert"

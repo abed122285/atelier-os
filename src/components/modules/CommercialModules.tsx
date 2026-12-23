@@ -294,7 +294,7 @@ export function InvoicesView({
       format: "thermal",
       lang,
       logoUrl: state.workshop.logoUrl || "/assets/logo_af_crest.webp",
-      houseNameAr: state.workshop.nameAr || state.workshop.name || "دار عفاف الأصلي للأزياء الراقية",
+      houseNameAr: state.workshop.nameAr || state.workshop.name || "ورشة عفاف الاصلي",
       houseNameFr: state.workshop.nameFr || "Maison AFAF EL ASLI",
       address: isAr ? state.workshop.addressAr || state.workshop.address : state.workshop.addressFr || state.workshop.address,
       phone: state.workshop.phone || "",

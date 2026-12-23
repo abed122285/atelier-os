@@ -2,9 +2,9 @@ import { db } from "./index";
 import * as schema from "./schema";
 
 export async function seedAtelierDatabase() {
-  console.log("Seeding ATELIER OS — Maison AFAF EL ASSLI (دار عفاف الأصلي)...");
+  console.log("Seeding ATELIER OS — Maison AFAF EL ASSLI (ورشة عفاف الاصلي)...");
   await db.insert(schema.workshopSettings).values({
-    workshopNameAr: "دار عفاف الأصلي للأزياء الراقية",
+    workshopNameAr: "ورشة عفاف الاصلي",
     workshopNameFr: "Maison AFAF EL ASSLI Haute Couture",
     logoUrl: "/assets/afaf-el-assli-logo.png",
     addressAr: "حي حيدرة، الجزائر العاصمة، الجزائر",

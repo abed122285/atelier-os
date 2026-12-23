@@ -15,7 +15,7 @@ import {
 // 1. workshop_settings
 export const workshopSettings = pgTable("workshop_settings", {
   id: uuid("id").defaultRandom().primaryKey(),
-  workshopNameAr: varchar("workshop_name_ar", { length: 160 }).notNull().default("دار عفاف الأصلي للأزياء الراقية"),
+  workshopNameAr: varchar("workshop_name_ar", { length: 160 }).notNull().default("ورشة عفاف الاصلي"),
   workshopNameFr: varchar("workshop_name_fr", { length: 160 }).notNull().default("Maison AFAF EL ASSLI Haute Couture"),
   logoUrl: text("logo_url").notNull().default("/assets/afaf-el-assli-logo.png"),
   addressAr: text("address_ar").notNull().default("حي حيدرة، الجزائر العاصمة، الجزائر"),
@@ -37,7 +37,7 @@ export const workshopSettings = pgTable("workshop_settings", {
   preventNegativeStock: boolean("prevent_negative_stock").notNull().default(true),
   costingMethod: varchar("costing_method", { length: 32 }).notNull().default("MOVING_WEIGHTED_AVERAGE"),
   themeMode: varchar("theme_mode", { length: 16 }).notNull().default("light"),
-  invoiceFooterAr: text("invoice_footer_ar").default("شكراً لثقتكم في دار عفاف الأصلي — البضاعة المفصلة حسب الطلب لا تُستبدل إلا في حال وجود عيب مصنعي خلال 48 ساعة."),
+  invoiceFooterAr: text("invoice_footer_ar").default("شكراً لثقتكم في ورشة عفاف الاصلي — البضاعة المفصلة حسب الطلب لا تُستبدل إلا في حال وجود عيب مصنعي خلال 48 ساعة."),
   invoiceFooterFr: text("invoice_footer_fr").default("Merci de votre confiance en Maison AFAF EL ASSLI — Les créations sur mesure ne sont reprises qu'en cas de défaut constaté sous 48h."),
   lastBackupAt: timestamp("last_backup_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),

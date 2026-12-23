@@ -21,8 +21,8 @@ export async function generateMetadata({ params }: { params: { code: string } })
     return { title: "AFAF EL ASLI" };
   }
   return {
-    title: `${code} — Maison AFAF EL ASLI | دار عفاف الأصلي`,
-    description: "بطاقة القطعة الرسمية من دار عفاف الأصلي للأزياء الراقية",
+    title: `${code} — Maison AFAF EL ASLI | ورشة عفاف الاصلي`,
+    description: "بطاقة القطعة الرسمية من ورشة عفاف الاصلي",
   };
 }
 
@@ -167,7 +167,7 @@ export default async function PublicProductPage({ params }: { params: { code: st
     selectedColor: highlightedVariant?.colorLabel || null,
     selectedSize: highlightedVariant?.sizeLabel || null,
     images,
-    houseNameAr: publicSettings?.workshop_name_ar || "دار عفاف الأصلي للأزياء الراقية",
+    houseNameAr: publicSettings?.workshop_name_ar || "ورشة عفاف الاصلي",
     houseNameFr: publicSettings?.workshop_name_fr || "Maison AFAF EL ASLI",
     houseAddressAr: publicSettings?.address_ar || "الجزائر العاصمة",
     houseAddressFr: publicSettings?.address_fr || "Alger, Algérie",

@@ -16,8 +16,8 @@ export async function generateMetadata({ params }: { params: { token: string } }
     };
   }
   return {
-    title: "Facture vérifiée — Maison AFAF EL ASSLI | دار عفاف الأصلي",
-    description: "التحقق من الفاتورة الرسمية وعرض كامل تفاصيلها — دار عفاف الأصلي للأزياء الراقية",
+    title: "Facture vérifiée — Maison AFAF EL ASSLI | ورشة عفاف الاصلي",
+    description: "التحقق من الفاتورة الرسمية وعرض كامل تفاصيلها — ورشة عفاف الاصلي",
     robots: { index: false, follow: false },
   };
 }
@@ -146,12 +146,12 @@ export default async function PublicInvoicePage({ params }: { params: { token: s
       amount: Number(p.amount ?? 0),
     })),
     house: {
-      nameAr: settings?.workshop_name_ar || "دار عفاف الأصلي للأزياء الراقية",
+      nameAr: settings?.workshop_name_ar || "ورشة عفاف الاصلي",
       nameFr: settings?.workshop_name_fr || "Maison AFAF EL ASLI",
       phone: settings?.phone || null,
       addressAr: settings?.address_ar || "الجزائر العاصمة",
       addressFr: settings?.address_fr || "Alger, Algérie",
-      footerAr: settings?.invoice_footer_ar || "شكراً لثقتكم بدار عفاف الأصلي للأزياء الراقية",
+      footerAr: settings?.invoice_footer_ar || "شكراً لثقتكم بورشة عفاف الاصلي",
       footerFr: settings?.invoice_footer_fr || "Merci pour votre confiance — Maison AFAF EL ASLI",
     },
   };

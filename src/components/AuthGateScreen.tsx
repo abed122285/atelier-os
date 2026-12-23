@@ -159,7 +159,7 @@ export function AuthGateScreen({ loading = false }: { loading?: boolean }) {
                 AFAF EL ASLI
               </p>
               <p className="text-xs text-[#E4D0AE]">
-                {lang === "ar" ? "دار عفاف الأصلي للأزياء الراقية" : "Maison de Haute Couture"}
+                {lang === "ar" ? "ورشة عفاف الاصلي" : "Maison de Haute Couture"}
               </p>
             </div>
           </div>
@@ -343,7 +343,7 @@ export function AuthGateScreen({ loading = false }: { loading?: boolean }) {
 
         <p className="text-center text-[11px] text-[var(--v14-ink-muted)]">
           {lang === "ar"
-            ? "جميع الجلسات والعمليات مسجلة في سجل التدقيق الأمني لدار عفاف الأصلي."
+            ? "جميع الجلسات والعمليات مسجلة في سجل التدقيق الأمني لورشة عفاف الاصلي."
             : "Toutes les sessions et actions sont enregistrées dans le journal d'audit."}
         </p>
       </main>

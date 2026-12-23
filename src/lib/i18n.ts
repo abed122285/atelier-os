@@ -3,7 +3,7 @@ export type Locale = "ar" | "fr";
 export const DICTIONARY: Record<Locale, Record<string, string>> = {
   ar: {
     appName: "ATELIER OS",
-    brandSubtitle: "دار عفاف الأصلي للأزياء الراقية",
+    brandSubtitle: "ورشة عفاف الاصلي",
     dashboard: "لوحة التحكم",
     inventory: "المخزون والمواد الأولية",
     purchases: "المشتريات",
