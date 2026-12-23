@@ -30,6 +30,7 @@ import {
   ProductionOrderStageUpdateSchema,
   ProductionCompletionSchema,
   FinishedProductCreateSchema,
+  FinishedProductReceiveStockSchema,
   SaleCheckoutSchema,
   SaleUpdateSchema,
   PaymentCreateSchema,
@@ -70,6 +71,7 @@ const ACTION_REQUIRED_PERMISSION: Record<string, PermissionCode> = {
   ASSIGN_PRODUCTION_ORDER: "production.assign",
   COMPLETE_PRODUCTION_ORDER: "production.update",
   CREATE_FINISHED_PRODUCT: "production.update",
+  RECEIVE_FINISHED_STOCK: "production.update",
   COMPLETE_POS_SALE: "sales.create",
   CREATE_POS_SALE: "sales.create",
   UPDATE_SALE: "sales.edit",
@@ -2501,12 +2503,24 @@ export async function POST(request: NextRequest) {
           );
         }
 
+        let warehouseLabel = "";
+        if (parsed.warehouseId && UUID_RE.test(parsed.warehouseId)) {
+          const { data: wh } = await admin
+            .from("warehouses")
+            .select("name_ar, name_fr")
+            .eq("id", parsed.warehouseId)
+            .eq("organization_id", orgId)
+            .maybeSingle();
+          if (wh) warehouseLabel = wh.name_ar || wh.name_fr || "";
+        }
+
+        const sku = parsed.sku.trim().toUpperCase();
         const { data: fp, error: fpErr } = await admin
           .from("finished_products")
           .insert({
             organization_id: orgId,
             model_id: model.id,
-            sku: parsed.sku,
+            sku,
             name_ar: parsed.nameAr,
             name_fr: parsed.nameFr,
             color_label: parsed.color,
@@ -2517,6 +2531,9 @@ export async function POST(request: NextRequest) {
             unit_cost: roundMoney(parsed.unitCost),
             selling_price: roundMoney(parsed.sellingPrice),
             primary_image_url: parsed.primaryImageUrl ?? null,
+            ...(parsed.barcode ? { barcode: parsed.barcode.trim() } : {}),
+            ...(parsed.variantColorHex ? { variant_color_hex: parsed.variantColorHex.toUpperCase() } : {}),
+            ...(parsed.reorderLevel !== undefined ? { reorder_level: roundQty(parsed.reorderLevel) } : {}),
           })
           .select("*")
           .single();
@@ -2528,17 +2545,19 @@ export async function POST(request: NextRequest) {
         }
 
         if (parsed.qty > 0) {
+          const baseReason = parsed.reason?.trim() || `Opening stock for ${fp.sku}`;
+          const finalReason = warehouseLabel ? `[${warehouseLabel}] ${baseReason}` : baseReason;
           const { error: fsmErr } = await admin.from("finished_stock_movements").insert({
             organization_id: orgId,
             finished_product_id: fp.id,
             idempotency_key: `fp-open-${fp.id}`,
-            movement_type: "OPENING_BALANCE",
+            movement_type: "READY_RECEIPT",
             direction: "IN",
             quantity: parsed.qty,
             unit_cost: roundMoney(parsed.unitCost),
             reference_type: "FINISHED_PRODUCT",
             reference_id: fp.id,
-            reason: `Opening stock for ${fp.sku}`,
+            reason: finalReason.slice(0, 300),
           });
           if (fsmErr) {
             return NextResponse.json(
@@ -2552,11 +2571,156 @@ export async function POST(request: NextRequest) {
           actionCode: "CREATE_FINISHED_PRODUCT",
           entityType: "finished_product",
           entityId: fp.id,
-          summaryAr: `إضافة منتج جاهز (${fp.sku})`,
-          summaryFr: `Création produit fini (${fp.sku})`,
+          summaryAr: `إضافة منتج جاهز (${fp.sku}) — ${parsed.qty} قطعة`,
+          summaryFr: `Création produit fini (${fp.sku}) — ${parsed.qty} pcs`,
         });
 
         return NextResponse.json({ status: "COMMITTED", result: fp }, { status: 201 });
+      }
+
+      case "RECEIVE_FINISHED_STOCK": {
+        const parsed = FinishedProductReceiveStockSchema.parse(payload);
+        let warehouseLabel = "";
+        if (parsed.warehouseId && UUID_RE.test(parsed.warehouseId)) {
+          const { data: wh } = await admin
+            .from("warehouses")
+            .select("name_ar, name_fr")
+            .eq("id", parsed.warehouseId)
+            .eq("organization_id", orgId)
+            .maybeSingle();
+          if (wh) warehouseLabel = wh.name_ar || wh.name_fr || "";
+        }
+
+        const uniqueIds = Array.from(new Set(parsed.items.map((it) => it.finishedProductId)));
+        const { data: existingRows, error: fetchErr } = await admin
+          .from("finished_products")
+          .select("id, sku, on_hand_qty, reserved_qty, unit_cost, selling_price")
+          .eq("organization_id", orgId)
+          .in("id", uniqueIds);
+        if (fetchErr) {
+          return NextResponse.json(
+            { ok: false, error: { code: "DB_ERROR", message: "Failed to load finished products" } },
+            { status: 500 }
+          );
+        }
+
+        const rowMap = new Map((existingRows || []).map((r) => [r.id, r]));
+        const missingId = uniqueIds.find((id) => !rowMap.has(id));
+        if (missingId) {
+          return NextResponse.json(
+            { ok: false, error: { code: "NOT_FOUND", message: "One or more finished products were not found" } },
+            { status: 404 }
+          );
+        }
+
+        const finalReason = (warehouseLabel ? `[${warehouseLabel}] ${parsed.reason}` : parsed.reason).slice(0, 300);
+        const updatedItems: any[] = [];
+        let totalUnitsAdded = 0;
+
+        for (const it of parsed.items) {
+          const idemKey = `${parsed.idempotencyKey}:${it.finishedProductId}`;
+          const { data: replayMove } = await admin
+            .from("finished_stock_movements")
+            .select("id")
+            .eq("organization_id", orgId)
+            .eq("idempotency_key", idemKey)
+            .maybeSingle();
+          if (replayMove) continue;
+
+          const current = rowMap.get(it.finishedProductId)!;
+          const prevOnHand = Number(current.on_hand_qty ?? 0);
+          const prevReserved = Number(current.reserved_qty ?? 0);
+          const prevCost = Number(current.unit_cost ?? 0);
+          const addedQty = it.quantity;
+          const newOnHand = prevOnHand + addedQty;
+          const newAvailable = Math.max(0, newOnHand - prevReserved);
+
+          let nextUnitCost = prevCost;
+          if (it.unitCost !== undefined && it.unitCost >= 0) {
+            nextUnitCost =
+              prevOnHand <= 0
+                ? roundMoney(it.unitCost)
+                : roundMoney((prevOnHand * prevCost + addedQty * it.unitCost) / newOnHand);
+          }
+
+          const patch: {
+            on_hand_qty: number;
+            available_qty: number;
+            unit_cost: number;
+            updated_at: string;
+            selling_price?: number;
+          } = {
+            on_hand_qty: newOnHand,
+            available_qty: newAvailable,
+            unit_cost: nextUnitCost,
+            updated_at: new Date().toISOString(),
+          };
+          if (it.sellingPrice !== undefined && it.sellingPrice > 0) {
+            patch.selling_price = roundMoney(it.sellingPrice);
+          }
+
+          const { data: updRow, error: updErr } = await admin
+            .from("finished_products")
+            .update(patch)
+            .eq("id", current.id)
+            .eq("organization_id", orgId)
+            .eq("on_hand_qty", prevOnHand)
+            .select("*")
+            .maybeSingle();
+          if (updErr || !updRow) {
+            return NextResponse.json(
+              { ok: false, error: { code: "CONFLICT", message: "Concurrent stock change detected; please retry" } },
+              { status: 409 }
+            );
+          }
+
+          const { error: mvErr } = await admin.from("finished_stock_movements").insert({
+            organization_id: orgId,
+            finished_product_id: current.id,
+            idempotency_key: idemKey,
+            movement_type: "READY_RECEIPT",
+            direction: "IN",
+            quantity: addedQty,
+            unit_cost: it.unitCost !== undefined ? roundMoney(it.unitCost) : prevCost,
+            reference_type: "FINISHED_STOCK_RECEIPT",
+            reference_id: parsed.idempotencyKey,
+            reason: finalReason,
+          });
+          if (mvErr) {
+            await admin
+              .from("finished_products")
+              .update({
+                on_hand_qty: prevOnHand,
+                available_qty: Math.max(0, prevOnHand - prevReserved),
+                unit_cost: prevCost,
+              })
+              .eq("id", current.id)
+              .eq("organization_id", orgId);
+            return NextResponse.json(
+              { ok: false, error: { code: "DB_ERROR", message: "Failed to log finished stock movement" } },
+              { status: 500 }
+            );
+          }
+
+          rowMap.set(current.id, updRow);
+          updatedItems.push(updRow);
+          totalUnitsAdded += addedQty;
+        }
+
+        if (totalUnitsAdded > 0) {
+          await writeAuditLog(admin, user, {
+            actionCode: "RECEIVE_FINISHED_STOCK",
+            entityType: "finished_product",
+            entityId: updatedItems[0]?.id || parsed.idempotencyKey,
+            summaryAr: `إدخال منتجات جاهزة للمستودع (+${totalUnitsAdded} قطعة عبر ${updatedItems.length} مقاس/لون)`,
+            summaryFr: `Réception produits finis en stock (+${totalUnitsAdded} pcs sur ${updatedItems.length} SKU)`,
+          });
+        }
+
+        return NextResponse.json({
+          status: "COMMITTED",
+          result: { updatedCount: updatedItems.length, totalUnitsAdded, items: updatedItems },
+        });
       }
 
       case "UPDATE_SALE": {

@@ -7,6 +7,8 @@ import { LucideIcon } from "@/components/icons/LucideIcons";
 import { AtelierModal } from "@/components/ui/AtelierModal";
 import { BarcodeSvg } from "@/components/ui/BarcodeSvg";
 import { ProductQrModal } from "@/components/ui/ProductQrCard";
+import { ReadyStockModal } from "@/components/ui/ReadyStockModal";
+import { AtelierEmptyState } from "@/components/ui/AtelierEmptyState";
 import { buildPublicProductUrl, generateQrDataUrl } from "@/lib/qr";
 
 interface ProductionSharedProps {
@@ -520,18 +522,44 @@ export function FinishedProductsView({
   lang,
   t,
   onAddToPos,
+  onReceiveStock,
+  onCreateFinishedProduct,
+  onCreateModel,
+  upsertColor,
+  upsertCategory,
+  deleteCategory,
+  canManageCategories = false,
 }: {
   filteredFinished: any[];
   state?: any;
   lang: Language;
   t: (ar: string, fr: string) => string;
   onAddToPos: (fp: any) => void;
+  onReceiveStock?: (payload: any) => Promise<{ ok: boolean; data?: any } | void>;
+  onCreateFinishedProduct?: (payload: any) => Promise<{ ok: boolean; data?: any } | void>;
+  onCreateModel?: (payload: any) => Promise<{ ok: boolean; data?: any } | void>;
+  upsertColor?: (p: any) => Promise<{ ok: boolean } | void>;
+  upsertCategory?: (p: any) => Promise<{ ok: boolean; data?: any } | void>;
+  deleteCategory?: (id: string) => Promise<{ ok: boolean; data?: any } | void>;
+  canManageCategories?: boolean;
 }) {
   const isAr = lang === "ar";
   const [colorFilter, setColorFilter] = useState("ALL");
   const [sizeFilter, setSizeFilter] = useState("ALL");
   const [stockFilter, setStockFilter] = useState<"ALL" | "IN_STOCK" | "LOW" | "OUT">("ALL");
   const [qrTarget, setQrTarget] = useState<any | null>(null);
+  const [readyModal, setReadyModal] = useState<{
+    open: boolean;
+    mode: "restock" | "create";
+    modelId?: string;
+    variantId?: string;
+  }>({ open: false, mode: "restock" });
+
+  const resolveModelCode = (fp: any): string => {
+    if (fp?.modelCode) return fp.modelCode;
+    const parent = (state?.models || []).find((m: any) => m.id === fp?.modelId);
+    return parent?.code || fp?.code || "";
+  };
 
   const uniqueColors = useMemo(
     () => Array.from(new Set(filteredFinished.map((f) => f.color).filter(Boolean))) as string[],
@@ -554,15 +582,25 @@ export function FinishedProductsView({
   }, [filteredFinished, colorFilter, sizeFilter, stockFilter]);
 
   const handlePrintLabels = async (items: any[]) => {
+    const qrCache = new Map<string, string>();
     const labels = await Promise.all(
-      items.map(async (fp) => ({
-        title: isAr ? fp.nameAr : fp.nameFr,
-        sku: fp.code,
-        barcode: fp.barcode || fp.code,
-        meta: `${fp.color} / ${fp.size}`,
-        price: formatDZD(fp.price, lang),
-        qrDataUrl: await generateQrDataUrl(buildPublicProductUrl(fp.code), { size: 180, margin: 1 }),
-      }))
+      items.map(async (fp) => {
+        const modelCode = resolveModelCode(fp);
+        if (!qrCache.has(modelCode)) {
+          qrCache.set(
+            modelCode,
+            await generateQrDataUrl(buildPublicProductUrl(modelCode), { size: 180, margin: 1 })
+          );
+        }
+        return {
+          title: isAr ? fp.nameAr : fp.nameFr,
+          sku: fp.code,
+          barcode: fp.barcode || fp.code,
+          meta: `${fp.color} / ${fp.size}`,
+          price: formatDZD(fp.price, lang),
+          qrDataUrl: qrCache.get(modelCode),
+        };
+      })
     );
     await openPrintableBarcodeLabels({
       houseName: state?.workshop?.nameAr || state?.workshop?.name || "AFAF EL ASLI",
@@ -572,6 +610,8 @@ export function FinishedProductsView({
       labels,
     });
   };
+
+  const canManageReadyStock = Boolean(onReceiveStock || onCreateFinishedProduct || onCreateModel);
 
   return (
     <div className="space-y-4">
@@ -595,88 +635,156 @@ export function FinishedProductsView({
             <option value="OUT">{t("نفد", "Rupture")}</option>
           </select>
         </div>
-        {visible.length > 0 && (
-          <button
-            type="button"
-            onClick={() => handlePrintLabels(visible)}
-            className="min-h-[38px] px-3.5 rounded-xl border font-semibold flex items-center gap-1.5"
-            style={{ borderColor: "var(--border)" }}
-          >
-            <LucideIcon name="Barcode" size={14} />
-            <span>{t(`طباعة ملصقات (${visible.length})`, `Imprimer étiquettes (${visible.length})`)}</span>
-          </button>
-        )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          {canManageReadyStock && (
+            <>
+              {onReceiveStock && (state?.finishedProducts || []).length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setReadyModal({ open: true, mode: "restock" })}
+                  className="min-h-[38px] px-3.5 rounded-xl border border-[#64283E]/35 text-[#64283E] dark:text-[#E4D0AE] font-semibold flex items-center gap-1.5 hover:bg-[var(--afa-champagne-soft)]/50 transition-colors"
+                >
+                  <LucideIcon name="PackageCheck" size={14} />
+                  <span>{t("تعبئة كميات", "Réapprovisionner")}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setReadyModal({ open: true, mode: "create" })}
+                className="min-h-[38px] px-3.5 rounded-xl bg-[#64283E] hover:bg-[#4E1F30] text-[#F4EEE7] font-semibold flex items-center gap-1.5 transition-colors"
+              >
+                <LucideIcon name="Plus" size={14} />
+                <span>{t("إضافة منتج جاهز", "Ajouter produit fini")}</span>
+              </button>
+            </>
+          )}
+          {visible.length > 0 && (
+            <button
+              type="button"
+              onClick={() => handlePrintLabels(visible)}
+              className="min-h-[38px] px-3.5 rounded-xl border font-semibold flex items-center gap-1.5"
+              style={{ borderColor: "var(--border)" }}
+            >
+              <LucideIcon name="Barcode" size={14} />
+              <span>{t(`طباعة ملصقات (${visible.length})`, `Imprimer étiquettes (${visible.length})`)}</span>
+            </button>
+          )}
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-        {visible.map((fp) => {
-          const marginPct = fp.price > 0 ? Math.round(((fp.price - fp.cost) / fp.price) * 100) : 0;
-          return (
-            <div key={fp.id} className="rounded-2xl border overflow-hidden flex flex-col" style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}>
-              <div className="h-44 bg-[#2E141F] relative">
-                <img src={fp.image || "/assets/abaya_black.webp"} alt={fp.nameFr} loading="lazy" decoding="async" className="w-full h-full object-cover" />
-                <span className="absolute top-3 start-3 px-2.5 py-1 rounded-full text-[11px] font-mono bg-[#64283E]/90 text-[#E4D0AE]">{fp.code}</span>
-                <span className={`absolute top-3 end-3 px-2.5 py-1 rounded-full text-[11px] font-mono ${fp.stock <= 0 ? "bg-red-900/90 text-red-200" : fp.stock <= (fp.reorderLevel ?? 2) ? "bg-amber-900/90 text-amber-200" : "bg-emerald-950/90 text-emerald-300"}`}>
-                  {fp.stock} {t("في المخزون", "en stock")}
-                </span>
-              </div>
-              <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
-                <div className="space-y-1">
-                  <h3 className="text-sm font-bold">{isAr ? fp.nameAr : fp.nameFr}</h3>
-                  <p className="text-xs flex items-center gap-1.5" style={{ color: "var(--text-secondary)" }}>
-                    {fp.colorHex && <span className="w-3 h-3 rounded-full border border-black/15" style={{ backgroundColor: fp.colorHex }} />}
-                    <span>{t("المقاس", "Taille")} {fp.size} • {fp.color}</span>
-                  </p>
-                  <div className="pt-1 text-[var(--color-text)] opacity-85">
-                    <BarcodeSvg value={fp.barcode || fp.code} height={22} />
+      {visible.length === 0 ? (
+        <AtelierEmptyState
+          icon="PackageCheck"
+          titleAr="لا توجد منتجات جاهزة في المستودع"
+          titleFr="Aucun produit fini en stock"
+          descriptionAr="أضف منتجات مكتملة الخياطة مباشرة إلى المستودع لتفعيل البيع الفوري في نقطة البيع POS."
+          descriptionFr="Ajoutez vos pièces prêtes directement en stock pour activer la vente en caisse POS."
+          lang={lang}
+          isDark={false}
+          actionLabelAr={canManageReadyStock ? "إضافة منتج جاهز" : undefined}
+          actionLabelFr={canManageReadyStock ? "Ajouter produit fini" : undefined}
+          onAction={canManageReadyStock ? () => setReadyModal({ open: true, mode: "create" }) : undefined}
+        />
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          {visible.map((fp) => {
+            const marginPct = fp.price > 0 ? Math.round(((fp.price - fp.cost) / fp.price) * 100) : 0;
+            const modelCode = resolveModelCode(fp);
+            return (
+              <div key={fp.id} className="rounded-2xl border overflow-hidden flex flex-col" style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}>
+                <div className="h-44 bg-[#2E141F] relative">
+                  <img src={fp.image || "/assets/abaya_black.webp"} alt={fp.nameFr} loading="lazy" decoding="async" className="w-full h-full object-cover" />
+                  <span className="absolute top-3 start-3 px-2.5 py-1 rounded-full text-[11px] font-mono bg-[#64283E]/90 text-[#E4D0AE]">{fp.code}</span>
+                  <span className={`absolute top-3 end-3 px-2.5 py-1 rounded-full text-[11px] font-mono ${fp.stock <= 0 ? "bg-red-900/90 text-red-200" : fp.stock <= (fp.reorderLevel ?? 2) ? "bg-amber-900/90 text-amber-200" : "bg-emerald-950/90 text-emerald-300"}`}>
+                    {fp.stock} {t("في المخزون", "en stock")}
+                  </span>
+                </div>
+                <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-bold">{isAr ? fp.nameAr : fp.nameFr}</h3>
+                    <p className="text-xs flex items-center gap-1.5" style={{ color: "var(--text-secondary)" }}>
+                      {fp.colorHex && <span className="w-3 h-3 rounded-full border border-black/15" style={{ backgroundColor: fp.colorHex }} />}
+                      <span>{t("المقاس", "Taille")} {fp.size} • {fp.color}</span>
+                    </p>
+                    <div className="pt-1 text-[var(--color-text)] opacity-85">
+                      <BarcodeSvg value={fp.barcode || fp.code} height={22} />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t" style={{ borderColor: "var(--border-subtle)" }}>
+                    <div>
+                      <div className="text-sm font-mono font-bold tabular-nums" style={{ color: "var(--accent)" }}>{formatDZD(fp.price, lang)}</div>
+                      <div className="text-[11px] opacity-70">{t("التكلفة:", "Coût:")} {formatDZD(fp.cost, lang)} ({marginPct}%)</div>
+                    </div>
+                    <div className="flex gap-1.5">
+                      {onReceiveStock && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setReadyModal({
+                              open: true,
+                              mode: "restock",
+                              modelId: fp.modelId,
+                              variantId: fp.id,
+                            })
+                          }
+                          aria-label={t("تعبئة كمية جاهزة", "Réapprovisionner")}
+                          title={t("تعبئة كمية جاهزة", "Réapprovisionner")}
+                          className={`min-h-[38px] rounded-xl font-semibold text-xs flex items-center justify-center gap-1 transition-colors ${
+                            fp.stock <= 0
+                              ? "px-3 bg-[#64283E] hover:bg-[#4E1F30] text-[#F4EEE7]"
+                              : "min-w-[38px] border hover:bg-[var(--afa-champagne-soft)]"
+                          }`}
+                          style={fp.stock > 0 ? { borderColor: "var(--border)" } : undefined}
+                        >
+                          <LucideIcon name="Plus" size={14} />
+                          {fp.stock <= 0 && <span>{t("تعبئة", "Stock")}</span>}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setQrTarget({ ...fp, modelCode })}
+                        aria-label={t("عرض رمز QR الموحّد للموديل", "Afficher code QR du modèle")}
+                        title={t(`QR الموديل: ${modelCode}`, `QR modèle : ${modelCode}`)}
+                        className="min-w-[38px] min-h-[38px] rounded-xl border flex items-center justify-center hover:bg-[var(--afa-champagne-soft)] transition-colors"
+                        style={{ borderColor: "var(--border)" }}
+                      >
+                        <LucideIcon name="QrCode" size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handlePrintLabels([fp])}
+                        aria-label={t("طباعة باركود وQR", "Imprimer étiquette QR")}
+                        className="min-w-[38px] min-h-[38px] rounded-xl border flex items-center justify-center hover:bg-[var(--afa-champagne-soft)] transition-colors"
+                        style={{ borderColor: "var(--border)" }}
+                      >
+                        <LucideIcon name="Printer" size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={fp.stock <= 0}
+                        onClick={() => onAddToPos(fp)}
+                        className="min-h-[38px] px-3 rounded-xl text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-40"
+                        style={{ backgroundColor: "var(--accent)" }}
+                      >
+                        <LucideIcon name="ShoppingCart" size={14} />
+                        <span>POS</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
-                <div className="flex items-center justify-between gap-2 pt-2 border-t" style={{ borderColor: "var(--border-subtle)" }}>
-                  <div>
-                    <div className="text-sm font-mono font-bold tabular-nums" style={{ color: "var(--accent)" }}>{formatDZD(fp.price, lang)}</div>
-                    <div className="text-[11px] opacity-70">{t("التكلفة:", "Coût:")} {formatDZD(fp.cost, lang)} ({marginPct}%)</div>
-                  </div>
-                  <div className="flex gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setQrTarget(fp)}
-                      aria-label={t("عرض رمز QR", "Afficher code QR")}
-                      className="min-w-[38px] min-h-[38px] rounded-xl border flex items-center justify-center hover:bg-[var(--afa-champagne-soft)] transition-colors"
-                      style={{ borderColor: "var(--border)" }}
-                    >
-                      <LucideIcon name="QrCode" size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handlePrintLabels([fp])}
-                      aria-label={t("طباعة باركود وQR", "Imprimer étiquette QR")}
-                      className="min-w-[38px] min-h-[38px] rounded-xl border flex items-center justify-center hover:bg-[var(--afa-champagne-soft)] transition-colors"
-                      style={{ borderColor: "var(--border)" }}
-                    >
-                      <LucideIcon name="Printer" size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={fp.stock <= 0}
-                      onClick={() => onAddToPos(fp)}
-                      className="min-h-[38px] px-3 rounded-xl text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-40"
-                      style={{ backgroundColor: "var(--accent)" }}
-                    >
-                      <LucideIcon name="ShoppingCart" size={14} />
-                      <span>POS</span>
-                    </button>
-                  </div>
-                </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
+
       {qrTarget && (
         <ProductQrModal
           open={Boolean(qrTarget)}
           onClose={() => setQrTarget(null)}
-          code={qrTarget.code}
+          code={qrTarget.modelCode || resolveModelCode(qrTarget)}
+          skuLabel={qrTarget.code}
           barcode={qrTarget.barcode || qrTarget.code}
           title={isAr ? qrTarget.nameAr : qrTarget.nameFr}
           meta={`${qrTarget.color} • ${qrTarget.size}`}
@@ -685,6 +793,26 @@ export function FinishedProductsView({
           widthMm={state?.workshop?.barcodeWidthMm || 50}
           heightMm={state?.workshop?.barcodeHeightMm || 35}
           isAr={isAr}
+        />
+      )}
+
+      {canManageReadyStock && (
+        <ReadyStockModal
+          open={readyModal.open}
+          onClose={() => setReadyModal((prev) => ({ ...prev, open: false }))}
+          initialMode={readyModal.mode}
+          preselectedModelId={readyModal.modelId}
+          preselectedVariantId={readyModal.variantId}
+          state={state}
+          lang={lang}
+          t={t}
+          onReceiveStock={onReceiveStock}
+          onCreateFinishedProduct={onCreateFinishedProduct}
+          onCreateModel={onCreateModel}
+          upsertColor={upsertColor}
+          upsertCategory={upsertCategory}
+          deleteCategory={deleteCategory}
+          canManageCategories={canManageCategories}
         />
       )}
     </div>

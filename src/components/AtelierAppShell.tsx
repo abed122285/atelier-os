@@ -106,6 +106,8 @@ export default function AtelierAppShell() {
     addModel,
     updateModel,
     archiveModel,
+    createFinishedProduct,
+    receiveFinishedStock,
     createProductionOrder,
     assignProductionOrder,
     updateProductionOrderStage,
@@ -631,24 +633,49 @@ export default function AtelierAppShell() {
                 addToPosCart(fp);
                 setActiveTab("pos");
               }}
+              onReceiveStock={receiveFinishedStock}
+              onCreateFinishedProduct={createFinishedProduct}
+              onCreateModel={addModel}
+              upsertColor={upsertColor}
+              upsertCategory={upsertCategory}
+              deleteCategory={deleteCategory}
+              canManageCategories={canManageCategories}
             />
           )}
 
           {activeTab === "pos" && (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              <div className="lg:col-span-2">
+              <div className="lg:col-span-2 space-y-4">
+                {filteredFinished.length > 0 && filteredFinished.every((fp: any) => fp.stock <= 0) && (
+                  <div className="rounded-2xl border border-[#B18B56]/45 bg-[var(--afa-champagne-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <span className="font-semibold text-[var(--color-text)]">
+                      {t(
+                        "كل المنتجات المعروضة رصيدها 0 حالياً — أضف كميات جاهزة لتفعيل البيع.",
+                        "Tous les articles affichés sont à 0 — réapprovisionnez le stock pour vendre."
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("finished")}
+                      className="min-h-[36px] px-3.5 rounded-xl bg-[#64283E] hover:bg-[#4E1F30] text-[#F4EEE7] font-semibold flex items-center gap-1.5 transition-colors"
+                    >
+                      <LucideIcon name="Plus" size={14} />
+                      <span>{t("تعبئة مخزون جاهز", "Ajouter stock prêt")}</span>
+                    </button>
+                  </div>
+                )}
                 {filteredFinished.length === 0 ? (
                   <AtelierEmptyState
                     icon="PackageCheck"
                     titleAr="لا توجد منتجات جاهزة للبيع حالياً"
                     titleFr="Aucun produit fini disponible"
-                    descriptionAr="أكمل أمر إنتاج واحد على الأقل لإدخال القطع الجاهزة إلى المخزون وبيعها في نقطة البيع."
-                    descriptionFr="Terminez au moins un ordre de production pour alimenter le stock produits finis."
+                    descriptionAr="أضف منتجات مكتملة الخياطة إلى المستودع أو أكمل أمر إنتاج لإدخالها إلى نقطة البيع."
+                    descriptionFr="Ajoutez des pièces prêtes en stock ou terminez un ordre de production."
                     lang={lang}
                     isDark={isDark}
-                    actionLabelAr="الذهاب إلى أوامر الإنتاج"
-                    actionLabelFr="Voir la production"
-                    onAction={() => setActiveTab("production")}
+                    actionLabelAr="إضافة منتجات جاهزة"
+                    actionLabelFr="Produits finis"
+                    onAction={() => setActiveTab("finished")}
                     isSearchEmpty={Boolean(searchQuery.trim()) && state.finishedProducts.length > 0}
                     onResetSearch={() => setSearchQuery("")}
                   />

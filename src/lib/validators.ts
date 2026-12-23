@@ -157,7 +157,7 @@ export const ModelCreateSchema = z.object({
         stageNote: z.string().optional(),
       })
     )
-    .min(1),
+    .default([]),
   variants: z.array(ModelVariantInputSchema).max(200).optional(),
 });
 
@@ -226,7 +226,7 @@ export const ProductionCompletionSchema = z
 
 export const FinishedProductCreateSchema = z.object({
   modelId: z.string().min(1),
-  categoryId: z.string().min(1),
+  categoryId: z.string().min(1).optional(),
   sku: z.string().min(2).max(64),
   barcode: z.string().max(64).optional(),
   variantColorHex: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
@@ -235,10 +235,29 @@ export const FinishedProductCreateSchema = z.object({
   nameFr: z.string().min(2).max(160),
   color: z.string().min(1),
   size: z.string().min(1),
-  qty: z.number().int().nonnegative(),
+  qty: z.number().int().nonnegative().max(100000),
   unitCost: z.number().nonnegative(),
   sellingPrice: z.number().positive(),
-  primaryImageUrl: z.string().optional(),
+  primaryImageUrl: z.string().nullable().optional(),
+  warehouseId: z.string().max(128).nullable().optional(),
+  reason: z.string().trim().max(300).optional(),
+});
+
+export const FinishedProductReceiveStockSchema = z.object({
+  idempotencyKey: z.string().min(6).max(128),
+  items: z
+    .array(
+      z.object({
+        finishedProductId: z.string().uuid(),
+        quantity: z.number().int().positive().max(100000),
+        unitCost: z.number().nonnegative().optional(),
+        sellingPrice: z.number().positive().optional(),
+      })
+    )
+    .min(1)
+    .max(200),
+  warehouseId: z.string().max(128).nullable().optional(),
+  reason: z.string().trim().min(3).max(300),
 });
 
 export const SaleCheckoutSchema = z.object({

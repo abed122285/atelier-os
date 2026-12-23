@@ -63,6 +63,7 @@ export function ProductQrModal({
   open,
   onClose,
   code,
+  skuLabel,
   barcode,
   title,
   subtitle,
@@ -76,6 +77,7 @@ export function ProductQrModal({
   open: boolean;
   onClose: () => void;
   code: string;
+  skuLabel?: string;
   barcode?: string;
   title: string;
   subtitle?: string;
@@ -90,6 +92,7 @@ export function ProductQrModal({
   const [copied, setCopied] = useState(false);
 
   const publicUrl = buildPublicProductUrl(code);
+  const tagSku = skuLabel || code;
 
   useEffect(() => {
     if (!open || !code) return;
@@ -124,8 +127,8 @@ export function ProductQrModal({
       labels: [
         {
           title,
-          sku: code,
-          barcode: barcode || code,
+          sku: tagSku,
+          barcode: barcode || tagSku,
           meta: meta || subtitle || "",
           price,
           qrDataUrl: qrUrl || (await generateQrDataUrl(publicUrl, { size: 220, margin: 1 })),
@@ -138,8 +141,8 @@ export function ProductQrModal({
     <AtelierModal
       open={open}
       onClose={onClose}
-      title={isAr ? "رمز QR للقطعة" : "Code QR du produit"}
-      subtitle={code}
+      title={isAr ? "رمز QR الموحّد للموديل" : "Code QR du modèle"}
+      subtitle={skuLabel && skuLabel !== code ? `${code} • ${skuLabel}` : code}
       maxWidthClass="max-w-md"
     >
       <div dir={isAr ? "rtl" : "ltr"} className="space-y-5 text-center">
@@ -168,7 +171,14 @@ export function ProductQrModal({
             {(meta || subtitle) && (
               <div className="text-[11px] text-[#6B5A56] truncate">{meta || subtitle}</div>
             )}
-            <div className="text-xs font-mono font-semibold text-[#64283E] pt-1">{code}</div>
+            <div className="text-xs font-mono font-semibold text-[#64283E] pt-1">
+              {code}
+            </div>
+            {skuLabel && skuLabel !== code && (
+              <div className="text-[10px] font-mono text-[#6B5A56]">
+                {isAr ? `باركود المقاس: ${skuLabel}` : `SKU taille : ${skuLabel}`}
+              </div>
+            )}
             {price && (
               <div className="text-sm font-mono font-bold text-[#382B29] tabular-nums">{price}</div>
             )}
@@ -177,8 +187,8 @@ export function ProductQrModal({
 
         <p className="text-[11px] text-[var(--v14-ink-muted)] leading-relaxed">
           {isAr
-            ? "عند مسح الرمز بكاميرا الهاتف تُفتح بطاقة القطعة الفاخرة (5 صور، الألوان والمقاسات، السعر، وزر WhatsApp) بدون إظهار التكلفة الداخلية."
-            : "Le scan ouvre la fiche publique de la pièce (5 photos, tailles, prix et bouton WhatsApp) sans exposer le coût interne."}
+            ? "رمز QR واحد يفتح صفحة الموديل كاملة (5 صور، جميع الألوان والمقاسات، السعر، وزر WhatsApp)، بينما يبقى الباركود الخطي خاصاً بكل مقاس لنقطة البيع."
+            : "Un seul QR ouvre la fiche complète du modèle (5 photos, toutes couleurs/tailles, prix et WhatsApp) ; le code-barres 1D reste dédié à chaque SKU pour la caisse POS."}
         </p>
 
         <div className="grid grid-cols-2 gap-2 text-xs">

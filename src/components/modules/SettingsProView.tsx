@@ -808,7 +808,7 @@ export function SettingsProView({
               <button
                 type="button"
                 onClick={async () => {
-                  const qrDataUrl = await generateQrDataUrl(buildPublicProductUrl("ABY-001-BLK-M"), { size: 180, margin: 1 });
+                  const qrDataUrl = await generateQrDataUrl(buildPublicProductUrl("ABY-001"), { size: 180, margin: 1 });
                   await openPrintableBarcodeLabels({
                     houseName: isAr ? identity.workshopNameAr : identity.workshopNameFr,
                     widthMm: Number(identity.barcodeWidthMm) || 50,

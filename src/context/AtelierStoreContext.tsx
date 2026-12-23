@@ -110,6 +110,7 @@ export interface FinishedProductItem {
   code: string;
   barcode: string;
   modelId: string;
+  modelCode?: string;
   nameAr: string;
   nameFr: string;
   size: string;
@@ -545,23 +546,29 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
               })
             : [],
           finishedProducts: Array.isArray(d.finishedProducts)
-            ? d.finishedProducts.map((fp: any) => ({
-                id: fp.id,
-                code: fp.sku || fp.id,
-                barcode: fp.barcode || fp.sku || "",
-                modelId: fp.model_id,
-                nameAr: fp.name_ar || "",
-                nameFr: fp.name_fr || "",
-                size: fp.size_label || "M",
-                color: fp.color_label || "",
-                colorHex: fp.variant_color_hex || "",
-                stock: Number(fp.on_hand_qty ?? 0),
-                availableQty: Number(fp.available_qty ?? fp.on_hand_qty ?? 0),
-                reorderLevel: Number(fp.reorder_level ?? 2),
-                cost: Number(fp.unit_cost ?? 0),
-                price: Number(fp.selling_price ?? 0),
-                image: fp.primary_image_url || "",
-              }))
+            ? d.finishedProducts.map((fp: any) => {
+                const parentModel = Array.isArray(d.models)
+                  ? d.models.find((m: any) => m.id === fp.model_id)
+                  : null;
+                return {
+                  id: fp.id,
+                  code: fp.sku || fp.id,
+                  barcode: fp.barcode || fp.sku || "",
+                  modelId: fp.model_id,
+                  modelCode: parentModel?.code || "",
+                  nameAr: fp.name_ar || "",
+                  nameFr: fp.name_fr || "",
+                  size: fp.size_label || "M",
+                  color: fp.color_label || "",
+                  colorHex: fp.variant_color_hex || "",
+                  stock: Number(fp.on_hand_qty ?? 0),
+                  availableQty: Number(fp.available_qty ?? fp.on_hand_qty ?? 0),
+                  reorderLevel: Number(fp.reorder_level ?? 2),
+                  cost: Number(fp.unit_cost ?? 0),
+                  price: Number(fp.selling_price ?? 0),
+                  image: fp.primary_image_url || "",
+                };
+              })
             : [],
           customers: Array.isArray(d.customers)
             ? d.customers.map((c: any) => ({
@@ -797,7 +804,7 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
         }))
       : [];
 
-    if (bomItems.length === 0) {
+    if (bomItems.length === 0 && !mod.skipBom) {
       setToastError(
         lang === "ar"
           ? "يجب إضافة مادة أولية واحدة على الأقل إلى المخزون لإنشاء بطاقة BOM للموديل."
@@ -830,6 +837,39 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
 
   const updateModel = async (patch: Record<string, any>) => dispatchMutation("UPDATE_MODEL", patch);
   const archiveModel = async (id: string) => dispatchMutation("DELETE_MODEL", { id });
+
+  const createFinishedProduct = async (payload: {
+    modelId: string;
+    sku: string;
+    barcode?: string;
+    variantColorHex?: string;
+    reorderLevel?: number;
+    nameAr: string;
+    nameFr: string;
+    color: string;
+    size: string;
+    qty: number;
+    unitCost: number;
+    sellingPrice: number;
+    primaryImageUrl?: string | null;
+    warehouseId?: string | null;
+    reason?: string;
+  }) => dispatchMutation("CREATE_FINISHED_PRODUCT", payload);
+
+  const receiveFinishedStock = async (payload: {
+    items: Array<{
+      finishedProductId: string;
+      quantity: number;
+      unitCost?: number;
+      sellingPrice?: number;
+    }>;
+    warehouseId?: string | null;
+    reason: string;
+  }) =>
+    dispatchMutation("RECEIVE_FINISHED_STOCK", {
+      ...payload,
+      idempotencyKey: makeIdempotencyKey("fpr"),
+    });
 
   const createProductionOrder = async (orderInput: {
     modelId: string;
@@ -1082,6 +1122,8 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
         addModel,
         updateModel,
         archiveModel,
+        createFinishedProduct,
+        receiveFinishedStock,
         addCustomer,
         updateCustomer,
         recordRefund,

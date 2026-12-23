@@ -101,7 +101,7 @@ export function ModelsCatalogView({
   const [matrixRows, setMatrixRows] = useState<VariantMatrixRow[]>([]);
 
 
-  const [qrTarget, setQrTarget] = useState<{ code: string; barcode?: string; title: string; meta?: string; price?: string } | null>(null);
+  const [qrTarget, setQrTarget] = useState<{ code: string; skuLabel?: string; barcode?: string; title: string; meta?: string; price?: string } | null>(null);
 
   const scaleNames = useMemo(() => {
     return Array.from(new Set(sizes.map((s) => s.scaleName)));
@@ -1193,16 +1193,18 @@ export function ModelsCatalogView({
                   <button
                     type="button"
                     onClick={async () => {
-                      const labels = await Promise.all(
-                        detailVariants.map(async (v: any) => ({
-                          title: isAr ? v.nameAr : v.nameFr,
-                          sku: v.code,
-                          barcode: v.barcode || v.code,
-                          meta: `${v.color} / ${v.size}`,
-                          price: formatDZD(v.price, lang),
-                          qrDataUrl: await generateQrDataUrl(buildPublicProductUrl(v.code), { size: 180, margin: 1 }),
-                        }))
-                      );
+                      const sharedModelQr = await generateQrDataUrl(buildPublicProductUrl(detailModel.code), {
+                        size: 180,
+                        margin: 1,
+                      });
+                      const labels = detailVariants.map((v: any) => ({
+                        title: isAr ? v.nameAr : v.nameFr,
+                        sku: v.code,
+                        barcode: v.barcode || v.code,
+                        meta: `${v.color} / ${v.size}`,
+                        price: formatDZD(v.price, lang),
+                        qrDataUrl: sharedModelQr,
+                      }));
                       await openPrintableBarcodeLabels({
                         houseName: state.workshop.nameAr || state.workshop.name,
                         widthMm: state.workshop.barcodeWidthMm || 50,
@@ -1249,12 +1251,13 @@ export function ModelsCatalogView({
                         </div>
                         <button
                           type="button"
-                          aria-label={`QR ${v.code}`}
+                          aria-label={`QR ${detailModel.code}`}
                           onClick={() =>
                             setQrTarget({
-                              code: v.code,
+                              code: detailModel.code,
+                              skuLabel: v.code,
                               barcode: v.barcode || v.code,
-                              title: isAr ? v.nameAr : v.nameFr,
+                              title: isAr ? detailModel.nameAr : detailModel.nameFr,
                               meta: `${v.color} • ${v.size}`,
                               price: formatDZD(v.price, lang),
                             })
@@ -1344,6 +1347,7 @@ export function ModelsCatalogView({
           open={Boolean(qrTarget)}
           onClose={() => setQrTarget(null)}
           code={qrTarget.code}
+          skuLabel={qrTarget.skuLabel}
           barcode={qrTarget.barcode}
           title={qrTarget.title}
           meta={qrTarget.meta}
