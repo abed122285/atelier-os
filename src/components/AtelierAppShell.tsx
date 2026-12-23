@@ -439,7 +439,7 @@ export default function AtelierAppShell() {
       </aside>
 
       <div className="flex-1 flex flex-col min-w-0 pb-20 md:pb-0">
-        <header className="sticky top-0 z-30 border-b border-[var(--v14-border)] bg-[var(--v14-card)]/95 px-4 lg:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+        <header className="sticky top-0 z-30 border-b border-[var(--v14-border)] bg-[var(--v14-card)] shadow-[var(--v14-shadow)] px-4 lg:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -565,6 +565,7 @@ export default function AtelierAppShell() {
               addMaterial={addMaterial}
               updateMaterial={updateMaterial}
               adjustStock={adjustStock}
+              upsertColor={upsertColor}
               upsertCategory={upsertCategory}
               deleteCategory={deleteCategory}
               canManageCategories={canManageCategories}

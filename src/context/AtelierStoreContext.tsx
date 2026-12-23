@@ -57,6 +57,7 @@ export interface MaterialItem {
   warehouseId: string;
   location: string;
   image?: string;
+  description?: string;
 }
 
 export interface SupplierItem {
@@ -458,6 +459,7 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
                 warehouseId: m.warehouse_id || "",
                 location: m.storage_location || "RACK-A1",
                 image: m.primary_image_url || "",
+                description: m.description || "",
               }))
             : [],
           suppliers: Array.isArray(d.suppliers)
@@ -704,6 +706,7 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
       unitCost: Number(mat.cost) || 0,
       storageLocation: mat.location || "RACK-A1",
       primaryImageUrl: mat.image || undefined,
+      description: mat.description || undefined,
     });
 
   const updateMaterial = async (mat: MaterialItem) =>
@@ -719,6 +722,7 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
       unit: mat.unit,
       minStockThreshold: Number(mat.minStock) || 0,
       storageLocation: mat.location || "RACK-A1",
+      description: mat.description || undefined,
     });
 
   const adjustStock = async (

@@ -19,7 +19,8 @@ import { LucideIcon } from "@/components/icons/LucideIcons";
 import { SpotlightCard } from "@/components/react-bits/SpotlightCard";
 import { CountUp } from "@/components/react-bits/CountUp";
 import { AtelierModal } from "@/components/ui/AtelierModal";
-import { InlineCategoryField } from "@/components/ui/InlineCategoryField";
+import { SmartMaterialModal } from "@/components/ui/SmartMaterialModal";
+import { buildMaterialBadges, parseMaterialSpecs } from "@/lib/materialSpecs";
 
 interface ModuleSharedProps {
   state: any;
@@ -276,6 +277,7 @@ export function InventoryView({
   addMaterial,
   updateMaterial,
   adjustStock,
+  upsertColor,
   upsertCategory,
   deleteCategory,
   canManageCategories = false,
@@ -284,8 +286,9 @@ export function InventoryView({
   state?: any;
   lang: Language;
   t: (ar: string, fr: string) => string;
-  addMaterial: (m: any) => Promise<{ ok: boolean } | void>;
-  updateMaterial: (m: any) => Promise<{ ok: boolean } | void>;
+  addMaterial: (m: any) => Promise<{ ok: boolean; data?: any } | void>;
+  updateMaterial: (m: any) => Promise<{ ok: boolean; data?: any } | void>;
+  upsertColor?: (payload: any) => Promise<{ ok: boolean; data?: any } | void>;
   upsertCategory?: (payload: any) => Promise<{ ok: boolean; data?: any } | void>;
   deleteCategory?: (id: string) => Promise<{ ok: boolean; data?: any } | void>;
   canManageCategories?: boolean;
@@ -417,58 +420,23 @@ export function InventoryView({
         </div>
       </div>
 
-      {showAdd && (
-        <form onSubmit={handleSaveNew} className="p-4 rounded-2xl border grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs" style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}>
-          <input required placeholder={t("الاسم بالعربية *", "Nom AR *")} value={form.nameAr} onChange={(e) => setForm({ ...form, nameAr: e.target.value })} className="px-3 py-2 rounded-xl border bg-transparent" style={{ borderColor: "var(--border)" }} />
-          <input placeholder={t("الاسم بالفرنسية", "Nom FR")} value={form.nameFr} onChange={(e) => setForm({ ...form, nameFr: e.target.value })} className="px-3 py-2 rounded-xl border bg-transparent" style={{ borderColor: "var(--border)" }} />
-          <input placeholder={t("الكود SKU", "Code SKU")} value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} className="px-3 py-2 rounded-xl border bg-transparent font-mono" style={{ borderColor: "var(--border)" }} />
-          <div className="sm:col-span-2 lg:col-span-2">
-            <InlineCategoryField
-              categories={state?.categories || []}
-              domain="MATERIAL"
-              value={form.category}
-              onChange={(catId) => setForm({ ...form, category: catId })}
-              lang={lang}
-              t={t}
-              canManage={canManageCategories}
-              onUpsertCategory={upsertCategory}
-              onDeleteCategory={deleteCategory}
-            />
-          </div>
-          <select value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} className="px-3 py-2 rounded-xl border bg-transparent" style={{ borderColor: "var(--border)" }}>
-            {units.map((u: any) => <option key={u.code} value={u.code}>{isAr ? u.nameAr : u.nameFr} ({u.code})</option>)}
-          </select>
-          <input type="number" min={0} placeholder={t("الكمية الافتتاحية", "Stock init.")} value={form.stock} onChange={(e) => setForm({ ...form, stock: Number(e.target.value) })} className="px-3 py-2 rounded-xl border bg-transparent font-mono" style={{ borderColor: "var(--border)" }} />
-          <input type="number" min={0} placeholder={t("حد التنبيه", "Seuil alerte")} value={form.minStock} onChange={(e) => setForm({ ...form, minStock: Number(e.target.value) })} className="px-3 py-2 rounded-xl border bg-transparent font-mono" style={{ borderColor: "var(--border)" }} />
-          <input type="number" min={0} placeholder={t("التكلفة (د.ج)", "Coût DZD")} value={form.cost} onChange={(e) => setForm({ ...form, cost: Number(e.target.value) })} className="px-3 py-2 rounded-xl border bg-transparent font-mono" style={{ borderColor: "var(--border)" }} />
-          <input placeholder={t("مرجع الرول / الدفعة (Lot)", "Réf. lot / rouleau")} value={form.lotReference} onChange={(e) => setForm({ ...form, lotReference: e.target.value })} className="px-3 py-2 rounded-xl border bg-transparent font-mono" style={{ borderColor: "var(--border)" }} />
-          {warehouses.length > 0 && (
-            <select value={form.warehouseId} onChange={(e) => setForm({ ...form, warehouseId: e.target.value })} className="px-3 py-2 rounded-xl border bg-transparent" style={{ borderColor: "var(--border)" }}>
-              {warehouses.map((w) => <option key={w.id} value={w.id}>{isAr ? w.nameAr : w.nameFr}</option>)}
-            </select>
-          )}
-          <input placeholder={t("الموقع / الرف", "Rayon")} value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} className="px-3 py-2 rounded-xl border bg-transparent font-mono" style={{ borderColor: "var(--border)" }} />
-          <div className="flex gap-2">
-            <button type="submit" className="flex-1 py-2 rounded-xl text-white font-bold" style={{ backgroundColor: "var(--accent)" }}>{t("حفظ", "Enregistrer")}</button>
-            <button type="button" onClick={() => setShowAdd(false)} className="px-3 py-2 rounded-xl border" style={{ borderColor: "var(--border)" }}>{t("إلغاء", "Annuler")}</button>
-          </div>
-        </form>
-      )}
-
-      {editing && (
-        <div className="p-4 rounded-2xl border space-y-3 text-xs" style={{ backgroundColor: "var(--surface)", borderColor: "var(--accent)" }}>
-          <div className="font-bold" style={{ color: "var(--accent)" }}>{t("تعديل المادة:", "Modifier:")} {editing.code}</div>
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-            <input value={editing.nameAr} onChange={(e) => setEditing({ ...editing, nameAr: e.target.value })} className="px-3 py-2 rounded-xl border bg-transparent" style={{ borderColor: "var(--border)" }} />
-            <input type="number" min={0} value={editing.minStock} onChange={(e) => setEditing({ ...editing, minStock: Number(e.target.value) })} placeholder={t("حد التنبيه", "Seuil")} className="px-3 py-2 rounded-xl border bg-transparent font-mono" style={{ borderColor: "var(--border)" }} />
-            <input value={editing.location} onChange={(e) => setEditing({ ...editing, location: e.target.value })} placeholder={t("الموقع", "Rayon")} className="px-3 py-2 rounded-xl border bg-transparent font-mono" style={{ borderColor: "var(--border)" }} />
-            <div className="flex gap-2">
-              <button type="button" onClick={async () => { const res = await updateMaterial(editing); if (res?.ok) setEditing(null); }} className="flex-1 py-2 rounded-xl text-white font-bold" style={{ backgroundColor: "var(--accent)" }}>{t("تحديث", "Mettre à jour")}</button>
-              <button type="button" onClick={() => setEditing(null)} className="px-3 py-2 rounded-xl border" style={{ borderColor: "var(--border)" }}>{t("إغلاق", "Fermer")}</button>
-            </div>
-          </div>
-        </div>
-      )}
+      <SmartMaterialModal
+        open={showAdd || Boolean(editing)}
+        onClose={() => {
+          setShowAdd(false);
+          setEditing(null);
+        }}
+        editing={editing}
+        state={state}
+        lang={lang}
+        t={t}
+        onCreateMaterial={addMaterial}
+        onUpdateMaterial={updateMaterial}
+        upsertColor={upsertColor}
+        upsertCategory={upsertCategory}
+        deleteCategory={deleteCategory}
+        canManageCategories={canManageCategories}
+      />
 
       <div className="hidden md:block rounded-2xl border overflow-x-auto" style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}>
         <table className="w-full text-xs">
@@ -486,7 +454,32 @@ export function InventoryView({
             {visibleMaterials.map((m) => (
               <tr key={m.id} className="border-t" style={{ borderColor: "var(--border-subtle)" }}>
                 <td className="p-3 font-mono font-semibold" style={{ color: "var(--accent)" }}>{m.code}</td>
-                <td className="p-3 font-semibold">{isAr ? m.nameAr : m.nameFr}</td>
+                <td className="p-3">
+                  <div className="font-semibold">{isAr ? m.nameAr : m.nameFr}</div>
+                  {(() => {
+                    const specs = parseMaterialSpecs(m.description);
+                    const badges = buildMaterialBadges(specs, isAr);
+                    const hexEntries = specs?.colorHexes ? Object.entries(specs.colorHexes) : [];
+                    if (badges.length === 0 && hexEntries.length === 0) return null;
+                    return (
+                      <div className="flex flex-wrap items-center gap-1 mt-1">
+                        {hexEntries.slice(0, 5).map(([cCode, hex]) => (
+                          <span key={cCode} title={cCode} className="w-3 h-3 rounded-full border border-black/20 shrink-0" style={{ backgroundColor: hex }} />
+                        ))}
+                        {badges.slice(0, 3).map((b) => (
+                          <span
+                            key={b.label}
+                            className={`px-1.5 py-0.5 rounded-md text-[10px] font-medium ${
+                              b.isGold ? "bg-[#E4D0AE]/65 text-[#382B29]" : "bg-[var(--v14-pill-bg)] text-[var(--v14-ink-muted)]"
+                            }`}
+                          >
+                            {b.label}
+                          </span>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                </td>
                 <td className="p-3 font-mono opacity-75">{m.location}</td>
                 <td className="p-3 font-mono tabular-nums">
                   <span className={m.stock <= m.minStock ? "text-amber-600 dark:text-amber-400 font-bold" : ""}>
@@ -528,6 +521,29 @@ export function InventoryView({
                 <div className="text-xs font-mono" style={{ color: "var(--accent)" }}>{m.code}</div>
                 <div className="text-sm font-bold">{isAr ? m.nameAr : m.nameFr}</div>
                 <div className="text-xs font-mono tabular-nums">{m.stock} {m.unit} • {formatDZD(m.cost, lang)}</div>
+                {(() => {
+                  const specs = parseMaterialSpecs(m.description);
+                  const badges = buildMaterialBadges(specs, isAr);
+                  const hexEntries = specs?.colorHexes ? Object.entries(specs.colorHexes) : [];
+                  if (badges.length === 0 && hexEntries.length === 0) return null;
+                  return (
+                    <div className="flex flex-wrap items-center gap-1 pt-1">
+                      {hexEntries.slice(0, 6).map(([cCode, hex]) => (
+                        <span key={cCode} title={cCode} className="w-3.5 h-3.5 rounded-full border border-black/20 shrink-0" style={{ backgroundColor: hex }} />
+                      ))}
+                      {badges.slice(0, 4).map((b) => (
+                        <span
+                          key={b.label}
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-medium ${
+                            b.isGold ? "bg-[#E4D0AE]/65 text-[#382B29]" : "bg-[var(--v14-pill-bg)] text-[var(--v14-ink-muted)]"
+                          }`}
+                        >
+                          {b.label}
+                        </span>
+                      ))}
+                    </div>
+                  );
+                })()}
               </div>
               <div className="flex gap-1.5">
                 <button type="button" onClick={() => setEditing(m)} className="min-h-[36px] px-2.5 rounded-xl border text-xs" style={{ borderColor: "var(--border)" }}>
