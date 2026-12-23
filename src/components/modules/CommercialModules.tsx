@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   Bar,
   BarChart,
@@ -18,7 +19,13 @@ import { LucideIcon } from "@/components/icons/LucideIcons";
 import { ProductQrThumb } from "@/components/ui/ProductQrCard";
 import { AtelierModal } from "@/components/ui/AtelierModal";
 import { getPaymentMethodLabel, InvoiceBuilderModal } from "@/components/ui/InvoiceBuilderModal";
+import {
+  InvoiceA4Template,
+  type InvoiceA4Data,
+} from "@/components/invoices/InvoiceA4Template";
 import { openPrintableInvoice } from "@/lib/catalog";
+import { formatInvoiceDate } from "@/lib/invoice-format";
+import { downloadInvoiceA4Pdf } from "@/lib/invoice-pdf";
 import { buildPublicProductUrl, generateQrDataUrl } from "@/lib/qr";
 
 interface CommercialSharedProps {
@@ -63,6 +70,63 @@ function getStatusPill(status: string, t: (ar: string, fr: string) => string) {
   };
 }
 
+const A4_PX_WIDTH = 794; // 210mm at 96dpi
+const A4_PX_MIN_HEIGHT = 1123; // 297mm at 96dpi
+
+function ScaledA4Preview({ data }: { data: InvoiceA4Data }) {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const [scale, setScale] = useState(1);
+  const [sheetHeight, setSheetHeight] = useState(A4_PX_MIN_HEIGHT);
+
+  useEffect(() => {
+    const update = () => {
+      const containerW = wrapRef.current?.clientWidth || A4_PX_WIDTH;
+      setScale(Math.min(1, containerW / A4_PX_WIDTH));
+      const measuredH = sheetRef.current?.offsetHeight || A4_PX_MIN_HEIGHT;
+      setSheetHeight(Math.max(A4_PX_MIN_HEIGHT, measuredH));
+    };
+    update();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", update);
+      return () => window.removeEventListener("resize", update);
+    }
+    const ro = new ResizeObserver(update);
+    if (wrapRef.current) ro.observe(wrapRef.current);
+    if (sheetRef.current) ro.observe(sheetRef.current);
+    return () => ro.disconnect();
+  }, [data]);
+
+  return (
+    <div
+      ref={wrapRef}
+      dir="ltr"
+      className="w-full overflow-hidden rounded-xl border border-[#E2E2E2] bg-[#F3F3F1] flex justify-center py-2 sm:py-4"
+    >
+      <div
+        style={{
+          width: `${Math.round(A4_PX_WIDTH * scale)}px`,
+          height: `${Math.round(sheetHeight * scale)}px`,
+          position: "relative",
+          flexShrink: 0,
+        }}
+      >
+        <div
+          ref={sheetRef}
+          className="shadow-md"
+          style={{
+            width: `${A4_PX_WIDTH}px`,
+            transform: `scale(${scale})`,
+            transformOrigin: "top left",
+          }}
+        >
+          <InvoiceA4Template data={data} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function InvoicesView({
   state,
   lang,
@@ -92,6 +156,14 @@ export function InvoicesView({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [builderOpen, setBuilderOpen] = useState(false);
   const [searchInv, setSearchInv] = useState("");
+  const [mounted, setMounted] = useState(false);
+  const [previewQrDataUrl, setPreviewQrDataUrl] = useState<string | null>(null);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const getCustomerDisplay = (custId: string) => {
     const found = (state.customers || []).find((c: any) => c.id === custId);
@@ -127,7 +199,74 @@ export function InvoicesView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.invoices, state.customers, searchInv]);
 
-  const handlePrintInvoice = async (inv: any) => {
+  const previewCustomer = previewInv ? getCustomerDisplay(previewInv.customerId) : null;
+  const previewQrCode = previewInv
+    ? resolveModelCodeForItem(previewInv.items?.[0]) || previewInv.invoiceNumber || previewInv.id
+    : "";
+  const previewQrPayload = previewQrCode ? buildPublicProductUrl(previewQrCode) : "";
+
+  useEffect(() => {
+    let active = true;
+    setPdfError(null);
+    if (!previewInv || !previewQrPayload) {
+      setPreviewQrDataUrl(null);
+      return;
+    }
+    generateQrDataUrl(previewQrPayload, {
+      size: 320,
+      darkColor: "#000000",
+      lightColor: "#FFFFFF",
+      margin: 0,
+    })
+      .then((url) => {
+        if (active) setPreviewQrDataUrl(url);
+      })
+      .catch(() => {
+        if (active) setPreviewQrDataUrl(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [previewInv, previewQrPayload]);
+
+  useEffect(() => {
+    if (!previewInv || printFormat !== "a4") {
+      if (typeof document !== "undefined") {
+        delete document.body.dataset.invoicePrint;
+      }
+      return;
+    }
+    document.body.dataset.invoicePrint = "a4";
+    return () => {
+      delete document.body.dataset.invoicePrint;
+    };
+  }, [previewInv, printFormat]);
+
+  const previewA4Data: InvoiceA4Data | null = previewInv
+    ? {
+        invoiceNumber: previewInv.invoiceNumber || previewInv.id,
+        date: previewInv.date || "",
+        status: previewInv.status || "UNPAID",
+        clientName: previewCustomer?.name || "Cliente Atelier",
+        clientPhone: previewCustomer?.phone || "",
+        clientWilaya:
+          previewCustomer?.wilaya || (!previewCustomer?.address ? previewCustomer?.city || "" : ""),
+        clientAddress: previewCustomer?.address || "",
+        items: (previewInv.items || []).map((it: any) => ({
+          name: it.nameFr || it.nameAr || "Article Couture",
+          color: it.color || "",
+          size: it.size || "",
+          qty: Number(it.qty || 1),
+          unitPrice: Number(it.unitPrice || 0),
+          lineDiscount: Math.max(0, Number(it.lineDiscount || 0)),
+        })),
+        discount: Number(previewInv.discount || 0),
+        total: Number(previewInv.total || 0),
+        qrDataUrl: previewQrDataUrl,
+      }
+    : null;
+
+  const handlePrintThermalInvoice = async (inv: any) => {
     const cust = getCustomerDisplay(inv.customerId);
     const pill = getStatusPill(inv.status, t);
     const firstModelCode = resolveModelCodeForItem(inv.items?.[0]) || inv.invoiceNumber || inv.id;
@@ -135,7 +274,7 @@ export function InvoicesView({
     const remaining = Math.max(0, Number(inv.total || 0) - Number(inv.paid || 0));
 
     openPrintableInvoice({
-      format: printFormat,
+      format: "thermal",
       lang,
       logoUrl: state.workshop.logoUrl || "/assets/logo_af_crest.webp",
       houseNameAr: state.workshop.nameAr || state.workshop.name || "دار عفاف الأصلي للأزياء الراقية",
@@ -181,10 +320,49 @@ export function InvoicesView({
     });
   };
 
-  const previewCustomer = previewInv ? getCustomerDisplay(previewInv.customerId) : null;
-  const previewQrCode = previewInv
-    ? resolveModelCodeForItem(previewInv.items?.[0]) || previewInv.invoiceNumber || previewInv.id
-    : "";
+  const handlePrintInvoice = async (inv: any) => {
+    if (printFormat === "thermal") {
+      await handlePrintThermalInvoice(inv);
+      return;
+    }
+    setPdfError(null);
+    if (!previewQrDataUrl && previewQrPayload) {
+      try {
+        const url = await generateQrDataUrl(previewQrPayload, {
+          size: 320,
+          darkColor: "#000000",
+          lightColor: "#FFFFFF",
+          margin: 0,
+        });
+        setPreviewQrDataUrl(url);
+      } catch {
+        // Proceed printing without QR if browser canvas fails
+      }
+    }
+    document.body.dataset.invoicePrint = "a4";
+    requestAnimationFrame(() => {
+      setTimeout(() => window.print(), 60);
+    });
+  };
+
+  const handleDownloadA4Pdf = async () => {
+    if (!previewA4Data || pdfBusy) return;
+    setPdfBusy(true);
+    setPdfError(null);
+    try {
+      await downloadInvoiceA4Pdf(previewA4Data, { qrPayload: previewQrPayload });
+    } catch (err) {
+      console.error("Failed to generate A4 PDF:", err);
+      setPdfError(
+        t(
+          "تعذر إنشاء ملف PDF. يرجى المحاولة مرة أخرى أو استخدام زر الطباعة.",
+          "Échec de la génération du PDF. Réessayez ou utilisez Imprimer."
+        )
+      );
+    } finally {
+      setPdfBusy(false);
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -399,13 +577,17 @@ export function InvoicesView({
         open={Boolean(previewInv)}
         onClose={() => setPreviewInvoiceId(null)}
         title={previewInv ? `${t("فاتورة بيع", "Facture")} — ${previewInv.invoiceNumber || previewInv.id}` : ""}
-        subtitle={previewInv ? `${previewInv.date} • ${getPaymentMethodLabel(previewInv.method, isAr)}` : ""}
-        maxWidthClass={printFormat === "thermal" ? "max-w-sm" : "max-w-3xl"}
+        subtitle={
+          previewInv
+            ? `${formatInvoiceDate(previewInv.date)} • ${getPaymentMethodLabel(previewInv.method, isAr)}`
+            : ""
+        }
+        maxWidthClass={printFormat === "thermal" ? "max-w-sm" : "max-w-4xl"}
       >
         {previewInv && (
           <div dir={isAr ? "rtl" : "ltr"} className="space-y-4">
-            {/* Format + Print Controls */}
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            {/* Format + PDF / Print Controls */}
+            <div className="no-print flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex gap-1.5">
                 <button
                   type="button"
@@ -430,172 +612,211 @@ export function InvoicesView({
                   80mm Thermal
                 </button>
               </div>
-              <button
-                type="button"
-                onClick={() => void handlePrintInvoice(previewInv)}
-                className="min-h-[38px] px-4 rounded-xl bg-[#64283E] hover:bg-[#4E1F30] text-[#F4EEE7] font-bold flex items-center gap-1.5 transition-colors"
-              >
-                <LucideIcon name="Printer" size={14} />
-                <span>{t(`طباعة الفاتورة (${printFormat === "thermal" ? "80mm" : "A4"})`, "Imprimer")}</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {printFormat === "a4" && (
+                  <button
+                    type="button"
+                    disabled={pdfBusy}
+                    onClick={() => void handleDownloadA4Pdf()}
+                    className="min-h-[38px] px-4 rounded-xl border border-[#C5A059] bg-[#FAF7F0] hover:bg-[#F3ECE0] text-[#1A1A1A] font-bold flex items-center gap-1.5 transition-colors disabled:opacity-60"
+                  >
+                    <LucideIcon name="Download" size={14} />
+                    <span>
+                      {pdfBusy
+                        ? t("جارٍ إنشاء PDF...", "Génération...")
+                        : "Télécharger PDF (A4)"}
+                    </span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handlePrintInvoice(previewInv)}
+                  className="min-h-[38px] px-4 rounded-xl bg-[#64283E] hover:bg-[#4E1F30] text-[#F4EEE7] font-bold flex items-center gap-1.5 transition-colors"
+                >
+                  <LucideIcon name="Printer" size={14} />
+                  <span>
+                    {printFormat === "thermal"
+                      ? t("طباعة الفاتورة (80mm)", "Imprimer (80mm)")
+                      : t("طباعة الفاتورة (A4)", "Imprimer")}
+                  </span>
+                </button>
+              </div>
             </div>
 
-            {/* Paper Sheet */}
-            <div className={`bg-[#FFFDFB] text-[#382B29] rounded-2xl border border-[#C5B2A7] overflow-hidden mx-auto shadow-md ${printFormat === "thermal" ? "max-w-[300px]" : "w-full"}`}>
-              {/* Top Luxury Header with Logo & Bilingual House Name */}
-              <div className="bg-[#64283E] text-[#F4EEE7] px-5 py-4 border-b-[3px] border-[#B18B56] flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-12 h-12 rounded-xl bg-[#4E1F30] border border-[#E4D0AE]/45 p-1.5 flex items-center justify-center shrink-0">
-                    <img
-                      src={state.workshop.logoUrl || "/assets/logo_af_crest.webp"}
-                      alt="Logo"
-                      className="w-full h-full object-contain"
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="font-bold text-base leading-tight text-[#FFFDFB]">
-                      {state.workshop.nameAr || state.workshop.name}
-                    </div>
-                    <div className="font-display text-xs tracking-wider uppercase text-[#E4D0AE] truncate">
-                      {state.workshop.nameFr || "Maison AFAF EL ASLI"}
-                    </div>
-                    {(state.workshop.address || state.workshop.phone) && (
-                      <div className="text-[10px] text-[#F4EEE7]/85 mt-0.5 truncate">
-                        {[
-                          isAr ? state.workshop.addressAr || state.workshop.address : state.workshop.addressFr || state.workshop.address,
-                          state.workshop.phone,
-                        ]
-                          .filter(Boolean)
-                          .join(" • ")}
-                      </div>
-                    )}
-                  </div>
-                </div>
-                <div className="text-end font-mono shrink-0">
-                  <div className="text-[10px] text-[#E4D0AE] font-semibold">
-                    {t("فاتورة بيع — FACTURE", "FACTURE")}
-                  </div>
-                  <div className="text-sm font-bold text-[#FFFDFB]">{previewInv.invoiceNumber || previewInv.id}</div>
-                </div>
+            {pdfError && (
+              <div
+                role="alert"
+                className="no-print rounded-xl border border-[#E5B9B9] bg-[#FBECEC] px-3.5 py-2.5 text-xs text-[#912F2F] font-medium"
+              >
+                {pdfError}
               </div>
+            )}
 
-              {/* Tax IDs Strip */}
-              {(state.workshop.taxIdNif || state.workshop.taxIdNis || state.workshop.rcNumber || state.workshop.taxIdAi) && (
-                <div className="bg-[#F4EEE7] border-b border-[#C5B2A7]/60 px-5 py-1.5 flex flex-wrap justify-center gap-x-4 gap-y-0.5 text-[10px] font-mono text-[#6B5A56]">
-                  {(state.workshop.taxIdNif || state.workshop.taxId) && <span>NIF: {state.workshop.taxIdNif || state.workshop.taxId}</span>}
-                  {state.workshop.taxIdNis && <span>NIS: {state.workshop.taxIdNis}</span>}
-                  {state.workshop.rcNumber && <span>RC: {state.workshop.rcNumber}</span>}
-                  {state.workshop.taxIdAi && <span>AI: {state.workshop.taxIdAi}</span>}
-                </div>
-              )}
-
-              <div className="p-5 space-y-4 text-xs">
-                {/* Customer & Invoice Metadata */}
-                <div className={`grid gap-3 ${printFormat === "thermal" ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2"}`}>
-                  <div className="rounded-xl border border-[#C5B2A7]/70 bg-[#F4EEE7]/70 p-3 space-y-0.5">
-                    <div className="text-[10px] font-bold text-[#64283E]">{t("بيانات الزبونة", "Cliente")}</div>
-                    <div className="font-bold">{previewCustomer?.name || t("زبونة عابرة (بدون ملف)", "Cliente de passage")}</div>
-                    {previewCustomer?.phone && <div className="font-mono text-[11px] text-[#6B5A56]" dir="ltr">{previewCustomer.phone}</div>}
-                    {previewCustomer?.city && <div className="text-[11px] text-[#6B5A56]">{previewCustomer.city}</div>}
-                  </div>
-                  <div className="rounded-xl border border-[#C5B2A7]/70 bg-[#F4EEE7]/70 p-3 space-y-0.5">
-                    <div className="text-[10px] font-bold text-[#64283E]">{t("تفاصيل الفاتورة", "Détails")}</div>
-                    <div>{t("تاريخ الإصدار:", "Émise le :")} <strong className="font-mono">{previewInv.date}</strong></div>
-                    {previewInv.dueDate && (
-                      <div>{t("الاستحقاق:", "Échéance :")} <span className="font-mono">{previewInv.dueDate}</span></div>
-                    )}
-                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                      <span>{getPaymentMethodLabel(previewInv.method, isAr)}</span>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold" style={getStatusPill(previewInv.status, t).style}>
-                        {getStatusPill(previewInv.status, t).label}
-                      </span>
+            {/* Paper Sheet */}
+            {printFormat === "a4" && previewA4Data ? (
+              <ScaledA4Preview data={previewA4Data} />
+            ) : (
+              <div className="bg-[#FFFDFB] text-[#382B29] rounded-2xl border border-[#C5B2A7] overflow-hidden mx-auto shadow-md max-w-[300px]">
+                {/* Top Luxury Header with Logo & Bilingual House Name (80mm Thermal) */}
+                <div className="bg-[#64283E] text-[#F4EEE7] px-5 py-4 border-b-[3px] border-[#B18B56] flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-12 h-12 rounded-xl bg-[#4E1F30] border border-[#E4D0AE]/45 p-1.5 flex items-center justify-center shrink-0">
+                      <img
+                        src={state.workshop.logoUrl || "/assets/logo_af_crest.webp"}
+                        alt="Logo"
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-bold text-base leading-tight text-[#FFFDFB]">
+                        {state.workshop.nameAr || state.workshop.name}
+                      </div>
+                      <div className="font-display text-xs tracking-wider uppercase text-[#E4D0AE] truncate">
+                        {state.workshop.nameFr || "Maison AFAF EL ASLI"}
+                      </div>
+                      {(state.workshop.address || state.workshop.phone) && (
+                        <div className="text-[10px] text-[#F4EEE7]/85 mt-0.5 truncate">
+                          {[
+                            isAr ? state.workshop.addressAr || state.workshop.address : state.workshop.addressFr || state.workshop.address,
+                            state.workshop.phone,
+                          ]
+                            .filter(Boolean)
+                            .join(" • ")}
+                        </div>
+                      )}
                     </div>
                   </div>
-                </div>
-
-                {/* Line Items Table */}
-                <div className="overflow-x-auto">
-                  <table className="w-full text-xs border border-[#C5B2A7]/50 rounded-xl overflow-hidden">
-                    <thead className="bg-[#64283E] text-[#F4EEE7]">
-                      <tr>
-                        <th className="p-2.5 text-start font-semibold">{t("المنتج والمواصفات", "Article")}</th>
-                        <th className="p-2.5 text-center font-semibold">{t("الكمية", "Qté")}</th>
-                        {printFormat !== "thermal" && <th className="p-2.5 text-end font-semibold">{t("السعر", "P.U.")}</th>}
-                        <th className="p-2.5 text-end font-semibold">{t("الإجمالي", "Total")}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(previewInv.items || []).map((it: any, idx: number) => {
-                        const lineDisc = Math.max(0, Number(it.lineDiscount || 0));
-                        const lineTotal = Math.max(0, Number(it.unitPrice || 0) * Number(it.qty || 1) - lineDisc);
-                        return (
-                          <tr key={idx} className="border-t border-[#C5B2A7]/35">
-                            <td className="p-2.5">
-                              <div className="font-bold">{isAr ? it.nameAr : it.nameFr}</div>
-                              <div className="text-[10px] font-mono text-[#6B5A56]">
-                                {[it.color, it.size, it.code].filter(Boolean).join(" • ")}
-                              </div>
-                              {lineDisc > 0 && (
-                                <div className="text-[10px] text-[#991B1B] font-mono">
-                                  {t("تخفيض:", "Remise :")} -{formatDZD(lineDisc, lang)}
-                                </div>
-                              )}
-                            </td>
-                            <td className="p-2.5 text-center font-mono tabular-nums">{it.qty}</td>
-                            {printFormat !== "thermal" && (
-                              <td className="p-2.5 text-end font-mono tabular-nums">{formatDZD(it.unitPrice, lang)}</td>
-                            )}
-                            <td className="p-2.5 text-end font-mono font-bold tabular-nums">{formatDZD(lineTotal, lang)}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* Totals */}
-                <div className={`space-y-1 text-xs font-mono tabular-nums ${printFormat === "thermal" ? "w-full" : "sm:ms-auto sm:w-64"}`}>
-                  <div className="flex justify-between">
-                    <span className="text-[#6B5A56]">{t("المجموع الفرعي:", "Sous-total :")}</span>
-                    <span>{formatDZD(previewInv.subtotal || previewInv.total, lang)}</span>
-                  </div>
-                  {Number(previewInv.discount || 0) > 0 && (
-                    <div className="flex justify-between text-[#991B1B]">
-                      <span>{t("التخفيض:", "Remise :")}</span>
-                      <span>-{formatDZD(previewInv.discount, lang)}</span>
+                  <div className="text-end font-mono shrink-0">
+                    <div className="text-[10px] text-[#E4D0AE] font-semibold">
+                      {t("فاتورة بيع — FACTURE", "FACTURE")}
                     </div>
-                  )}
-                  <div className="flex justify-between bg-[#64283E] text-[#F4EEE7] px-3 py-2 rounded-lg font-bold text-sm">
-                    <span>{t("الصافي للدفع:", "Net :")}</span>
-                    <span>{formatDZD(previewInv.total, lang)}</span>
-                  </div>
-                  <div className="flex justify-between pt-0.5">
-                    <span className="text-[#6B5A56]">{t("المدفوع:", "Payé :")}</span>
-                    <span>{formatDZD(previewInv.paid, lang)}</span>
-                  </div>
-                  <div className="flex justify-between text-[#991B1B] font-bold">
-                    <span>{t("المتبقي:", "Reste :")}</span>
-                    <span>{formatDZD(Math.max(0, previewInv.total - previewInv.paid), lang)}</span>
+                    <div className="text-sm font-bold text-[#FFFDFB]">{previewInv.invoiceNumber || previewInv.id}</div>
                   </div>
                 </div>
 
-                {previewInv.notes && (
-                  <div className="rounded-xl border border-dashed border-[#B18B56] px-3 py-2 text-[11px] bg-[#FFFDFB]">
-                    <strong>{t("ملاحظات:", "Notes :")}</strong> {previewInv.notes}
+                {/* Tax IDs Strip */}
+                {(state.workshop.taxIdNif || state.workshop.taxIdNis || state.workshop.rcNumber || state.workshop.taxIdAi) && (
+                  <div className="bg-[#F4EEE7] border-b border-[#C5B2A7]/60 px-5 py-1.5 flex flex-wrap justify-center gap-x-4 gap-y-0.5 text-[10px] font-mono text-[#6B5A56]">
+                    {(state.workshop.taxIdNif || state.workshop.taxId) && <span>NIF: {state.workshop.taxIdNif || state.workshop.taxId}</span>}
+                    {state.workshop.taxIdNis && <span>NIS: {state.workshop.taxIdNis}</span>}
+                    {state.workshop.rcNumber && <span>RC: {state.workshop.rcNumber}</span>}
+                    {state.workshop.taxIdAi && <span>AI: {state.workshop.taxIdAi}</span>}
                   </div>
                 )}
 
-                <div className="pt-3 border-t border-[#C5B2A7]/45 flex items-center justify-between gap-3">
-                  <div className="text-[11px] text-[#6B5A56] text-start">
-                    {isAr ? state.workshop.invoiceFooterAr : state.workshop.invoiceFooterFr}
+                <div className="p-5 space-y-4 text-xs">
+                  {/* Customer & Invoice Metadata */}
+                  <div className="grid gap-3 grid-cols-1">
+                    <div className="rounded-xl border border-[#C5B2A7]/70 bg-[#F4EEE7]/70 p-3 space-y-0.5">
+                      <div className="text-[10px] font-bold text-[#64283E]">{t("بيانات الزبونة", "Cliente")}</div>
+                      <div className="font-bold">{previewCustomer?.name || t("زبونة عابرة (بدون ملف)", "Cliente de passage")}</div>
+                      {previewCustomer?.phone && <div className="font-mono text-[11px] text-[#6B5A56]" dir="ltr">{previewCustomer.phone}</div>}
+                      {previewCustomer?.city && <div className="text-[11px] text-[#6B5A56]">{previewCustomer.city}</div>}
+                    </div>
+                    <div className="rounded-xl border border-[#C5B2A7]/70 bg-[#F4EEE7]/70 p-3 space-y-0.5">
+                      <div className="text-[10px] font-bold text-[#64283E]">{t("تفاصيل الفاتورة", "Détails")}</div>
+                      <div>{t("تاريخ الإصدار:", "Émise le :")} <strong className="font-mono">{previewInv.date}</strong></div>
+                      {previewInv.dueDate && (
+                        <div>{t("الاستحقاق:", "Échéance :")} <span className="font-mono">{previewInv.dueDate}</span></div>
+                      )}
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <span>{getPaymentMethodLabel(previewInv.method, isAr)}</span>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold" style={getStatusPill(previewInv.status, t).style}>
+                          {getStatusPill(previewInv.status, t).label}
+                        </span>
+                      </div>
+                    </div>
                   </div>
-                  {previewQrCode && <ProductQrThumb code={previewQrCode} size={56} />}
+
+                  {/* Line Items Table */}
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs border border-[#C5B2A7]/50 rounded-xl overflow-hidden">
+                      <thead className="bg-[#64283E] text-[#F4EEE7]">
+                        <tr>
+                          <th className="p-2.5 text-start font-semibold">{t("المنتج والمواصفات", "Article")}</th>
+                          <th className="p-2.5 text-center font-semibold">{t("الكمية", "Qté")}</th>
+                          <th className="p-2.5 text-end font-semibold">{t("الإجمالي", "Total")}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(previewInv.items || []).map((it: any, idx: number) => {
+                          const lineDisc = Math.max(0, Number(it.lineDiscount || 0));
+                          const lineTotal = Math.max(0, Number(it.unitPrice || 0) * Number(it.qty || 1) - lineDisc);
+                          return (
+                            <tr key={idx} className="border-t border-[#C5B2A7]/35">
+                              <td className="p-2.5">
+                                <div className="font-bold">{isAr ? it.nameAr : it.nameFr}</div>
+                                <div className="text-[10px] font-mono text-[#6B5A56]">
+                                  {[it.color, it.size, it.code].filter(Boolean).join(" • ")}
+                                </div>
+                                {lineDisc > 0 && (
+                                  <div className="text-[10px] text-[#991B1B] font-mono">
+                                    {t("تخفيض:", "Remise :")} -{formatDZD(lineDisc, lang)}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="p-2.5 text-center font-mono tabular-nums">{it.qty}</td>
+                              <td className="p-2.5 text-end font-mono font-bold tabular-nums">{formatDZD(lineTotal, lang)}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Totals */}
+                  <div className="space-y-1 text-xs font-mono tabular-nums w-full">
+                    <div className="flex justify-between">
+                      <span className="text-[#6B5A56]">{t("المجموع الفرعي:", "Sous-total :")}</span>
+                      <span>{formatDZD(previewInv.subtotal || previewInv.total, lang)}</span>
+                    </div>
+                    {Number(previewInv.discount || 0) > 0 && (
+                      <div className="flex justify-between text-[#991B1B]">
+                        <span>{t("التخفيض:", "Remise :")}</span>
+                        <span>-{formatDZD(previewInv.discount, lang)}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between bg-[#64283E] text-[#F4EEE7] px-3 py-2 rounded-lg font-bold text-sm">
+                      <span>{t("الصافي للدفع:", "Net :")}</span>
+                      <span>{formatDZD(previewInv.total, lang)}</span>
+                    </div>
+                    <div className="flex justify-between pt-0.5">
+                      <span className="text-[#6B5A56]">{t("المدفوع:", "Payé :")}</span>
+                      <span>{formatDZD(previewInv.paid, lang)}</span>
+                    </div>
+                    <div className="flex justify-between text-[#991B1B] font-bold">
+                      <span>{t("المتبقي:", "Reste :")}</span>
+                      <span>{formatDZD(Math.max(0, previewInv.total - previewInv.paid), lang)}</span>
+                    </div>
+                  </div>
+
+                  {previewInv.notes && (
+                    <div className="rounded-xl border border-dashed border-[#B18B56] px-3 py-2 text-[11px] bg-[#FFFDFB]">
+                      <strong>{t("ملاحظات:", "Notes :")}</strong> {previewInv.notes}
+                    </div>
+                  )}
+
+                  <div className="pt-3 border-t border-[#C5B2A7]/45 flex items-center justify-between gap-3">
+                    <div className="text-[11px] text-[#6B5A56] text-start">
+                      {isAr ? state.workshop.invoiceFooterAr : state.workshop.invoiceFooterFr}
+                    </div>
+                    {previewQrCode && <ProductQrThumb code={previewQrCode} size={56} />}
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
           </div>
         )}
       </AtelierModal>
+
+      {/* Isolated A4 Print Portal (direct child of body, hidden on screen) */}
+      {mounted && previewInv && printFormat === "a4" && previewA4Data &&
+        createPortal(
+          <div id="invoice-print-root" className="hidden print:block" aria-hidden="true">
+            <InvoiceA4Template data={previewA4Data} isPrint />
+          </div>,
+          document.body
+        )}
 
       {/* Edit Sale Notes Modal */}
       {editNoteTarget && onUpdateSaleNotes && (

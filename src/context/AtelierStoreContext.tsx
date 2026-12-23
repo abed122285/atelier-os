@@ -151,6 +151,8 @@ export interface CustomerItem {
   id: string;
   name: string;
   city: string;
+  wilaya?: string;
+  address?: string;
   phone: string;
   tier: string;
   measurements: string;
@@ -578,6 +580,8 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
                 id: c.id,
                 name: c.full_name,
                 city: c.wilaya || c.address || "",
+                wilaya: c.wilaya || "",
+                address: c.address || "",
                 phone: c.phone || "",
                 tier: c.tier || "STANDARD",
                 measurements:
