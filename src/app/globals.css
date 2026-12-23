@@ -185,3 +185,62 @@ html[lang="fr"] body {
     transform: none;
   }
 }
+
+:root {
+  --afa-glass-bg: rgba(255, 253, 251, 0.78);
+  --afa-glass-border: rgba(197, 178, 167, 0.62);
+  --afa-glass-highlight: rgba(255, 255, 255, 0.72);
+  --afa-glass-shadow: 0 10px 30px -14px rgba(100, 40, 62, 0.14);
+  --afa-glass-glow: radial-gradient(240px circle at 85% 0%, rgba(177, 139, 86, 0.2), rgba(100, 40, 62, 0.08) 55%, transparent 78%);
+}
+
+.dark {
+  --afa-glass-bg: rgba(38, 22, 28, 0.72);
+  --afa-glass-border: rgba(228, 208, 174, 0.2);
+  --afa-glass-highlight: rgba(228, 208, 174, 0.14);
+  --afa-glass-shadow: 0 12px 34px -14px rgba(8, 3, 5, 0.58);
+  --afa-glass-glow: radial-gradient(260px circle at 85% 0%, rgba(228, 208, 174, 0.16), rgba(123, 50, 76, 0.22) 55%, transparent 80%);
+}
+
+.afa-glass-card {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--afa-glass-bg);
+  border: 1px solid var(--afa-glass-border);
+  box-shadow: inset 0 1px 0 var(--afa-glass-highlight), var(--afa-glass-shadow);
+  backdrop-filter: blur(14px) saturate(135%);
+  -webkit-backdrop-filter: blur(14px) saturate(135%);
+}
+
+.afa-glass-hover {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.afa-glass-hover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--afa-glass-glow);
+  opacity: 0;
+  transition: opacity 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.afa-glass-hover:hover::after,
+.afa-glass-hover:focus-visible::after {
+  opacity: 1;
+}
+
+.afa-glass-hover > * {
+  position: relative;
+  z-index: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .afa-glass-hover,
+  .afa-glass-hover::after {
+    transition: none;
+    transform: none;
+  }
+}

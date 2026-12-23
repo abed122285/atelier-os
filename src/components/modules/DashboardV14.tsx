@@ -35,7 +35,7 @@ import { CountUp } from "@/components/react-bits/CountUp";
 import { Icon3DMedallion } from "@/components/ui/Icon3DMedallion";
 
 type PeriodKey = "TODAY" | "7D" | "30D" | "90D" | "ALL";
-type ChartMetricMode = "revenue" | "cashflow";
+type ChartMetricMode = "revenue" | "cashflow" | "overview";
 type BreakdownMode = "stages" | "stock";
 type ChannelMode = "payments" | "expenses";
 type OpsTab = "alerts" | "production";
@@ -49,7 +49,7 @@ interface CategoryRow {
 }
 
 interface DashboardV14Props {
-  onNavigate: (tab: "inventory" | "production" | "pos" | "invoices" | "models" | "finance") => void;
+  onNavigate: (tab: "inventory" | "production" | "pos" | "invoices" | "models" | "finance" | "customers") => void;
   onViewInvoice?: (invoiceId: string) => void;
 }
 
@@ -385,6 +385,45 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
 
   const channelTotal = channelItems.reduce((sum, item) => sum + item.value, 0);
 
+  const revenueOverview = useMemo(() => {
+    const invoiceCount = periodData.currentInvoices.length;
+    const avgOrderValue = invoiceCount > 0 ? Math.round(periodData.revenue / invoiceCount) : 0;
+    const collectionRate =
+      periodData.revenue > 0 ? Math.min(100, Math.round((periodData.collected / periodData.revenue) * 100)) : 0;
+    const outstandingPeriod = Math.max(0, periodData.revenue - periodData.collected);
+    return { invoiceCount, avgOrderValue, collectionRate, outstandingPeriod };
+  }, [periodData]);
+
+  const customerAnalytics = useMemo(() => {
+    const orderCountByCust = new Map<string, number>();
+    const spendByCust = new Map<string, number>();
+    for (const inv of invoices) {
+      if (inv.status === "CANCELLED" || !inv.customerId || inv.customerId === "WALKIN") continue;
+      orderCountByCust.set(inv.customerId, (orderCountByCust.get(inv.customerId) || 0) + 1);
+      spendByCust.set(inv.customerId, (spendByCust.get(inv.customerId) || 0) + Number(inv.total || 0));
+    }
+    const ranked = [...customers]
+      .map((c) => {
+        const computedSpend = Math.max(Number(c.totalSpent || 0), spendByCust.get(c.id) || 0);
+        return {
+          ...c,
+          computedSpend,
+          ordersCount: orderCountByCust.get(c.id) || 0,
+        };
+      })
+      .sort((a, b) => b.computedSpend - a.computedSpend);
+    const activeBuyers = ranked.filter((c) => c.computedSpend > 0 || c.ordersCount > 0).length;
+    const outstandingTotal = customers.reduce((sum, c) => sum + Math.max(0, Number(c.balance || 0)), 0);
+    return {
+      totalCustomers: customers.length,
+      activeBuyers,
+      outstandingTotal,
+      topCustomers: ranked.slice(0, 5),
+    };
+  }, [customers, invoices]);
+
+  const canViewCustomers = hasPermission(authUser, "customers.view");
+
   const getCustomerName = (id: string) => {
     if (!id || id === "WALKIN") return t("زبونة عابرة", "Passage");
     return customers.find((c) => c.id === id)?.name || t("زبونة", "Cliente");
@@ -429,7 +468,23 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="space-y-6 w-full min-w-0" style={{ color: "var(--v14-ink)" }}>
+      <div className="relative isolate space-y-6 w-full min-w-0" style={{ color: "var(--v14-ink)" }}>
+        {/* Subtle Atelier Wine & Champagne Ambient Glass Depth */}
+        <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-3xl" aria-hidden="true">
+          <div
+            className="absolute -top-24 -end-20 w-72 h-72 rounded-full blur-3xl opacity-35 dark:opacity-25"
+            style={{ background: "radial-gradient(circle, #64283E 0%, transparent 72%)" }}
+          />
+          <div
+            className="absolute top-56 -start-24 w-80 h-80 rounded-full blur-3xl opacity-45 dark:opacity-20"
+            style={{ background: "radial-gradient(circle, #E4D0AE 0%, transparent 72%)" }}
+          />
+          <div
+            className="absolute -bottom-24 end-1/4 w-80 h-80 rounded-full blur-3xl opacity-30 dark:opacity-20"
+            style={{ background: "radial-gradient(circle, #B18B56 0%, transparent 74%)" }}
+          />
+        </div>
+
         {/* 1. Minimal Top Header Row */}
         <section className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="space-y-1 min-w-0">
@@ -449,12 +504,7 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
           <div className="flex flex-wrap items-center gap-2.5">
             {/* Segmented Pill Filter */}
             <div
-              className="inline-flex items-center p-1 rounded-full border overflow-x-auto max-w-full"
-              style={{
-                backgroundColor: "var(--v14-card)",
-                borderColor: "var(--v14-border)",
-                boxShadow: "var(--v14-shadow)",
-              }}
+              className="afa-glass-card inline-flex items-center p-1 rounded-full overflow-x-auto max-w-full"
               role="tablist"
               aria-label={t("فترة التحليل", "Période d'analyse")}
             >
@@ -490,13 +540,8 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
               <button
                 type="button"
                 onClick={() => onNavigate("production")}
-                className="min-h-[38px] px-3.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors hover:opacity-80"
-                style={{
-                  backgroundColor: "var(--v14-card)",
-                  borderColor: "var(--v14-border)",
-                  color: "var(--v14-ink)",
-                  boxShadow: "var(--v14-shadow)",
-                }}
+                className="afa-glass-card afa-glass-hover min-h-[38px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5"
+                style={{ color: "var(--v14-ink)" }}
               >
                 <LucideIcon name="Plus" size={14} />
                 <span>{t("أمر إنتاج", "Ordre prod.")}</span>
@@ -511,7 +556,7 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
                 style={{
                   backgroundColor: primaryButtonBg,
                   color: "#F4EEE7",
-                  boxShadow: "var(--v14-shadow)",
+                  boxShadow: "0 8px 20px -10px rgba(100, 40, 62, 0.55)",
                 }}
               >
                 <LucideIcon name="ShoppingCart" size={14} />
@@ -521,7 +566,7 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
           </div>
         </section>
 
-        {/* 2. Row 1 — 4 Minimal Analytics KPI Cards */}
+        {/* 2. Row 1 — 4 Glassmorphism Analytics KPI Cards */}
         <motion.section
           variants={kpiContainer}
           initial="hidden"
@@ -531,14 +576,9 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
           {/* KPI 1: Total Revenue + Mini Sparkline */}
           <motion.div
             variants={kpiItem}
-            whileHover={{ y: -2 }}
-            transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
-            className="group rounded-2xl border p-5 flex flex-col justify-between gap-3"
-            style={{
-              backgroundColor: "var(--v14-card)",
-              borderColor: "var(--v14-border)",
-              boxShadow: "var(--v14-shadow)",
-            }}
+            whileHover={{ y: -3 }}
+            transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
+            className="afa-glass-card afa-glass-hover group rounded-2xl p-5 flex flex-col justify-between gap-3"
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium" style={{ color: "var(--v14-ink-muted)" }}>
@@ -599,14 +639,9 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
           {/* KPI 2: Net Cash Flow */}
           <motion.div
             variants={kpiItem}
-            whileHover={{ y: -2 }}
-            transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
-            className="group rounded-2xl border p-5 flex flex-col justify-between gap-3"
-            style={{
-              backgroundColor: "var(--v14-card)",
-              borderColor: "var(--v14-border)",
-              boxShadow: "var(--v14-shadow)",
-            }}
+            whileHover={{ y: -3 }}
+            transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
+            className="afa-glass-card afa-glass-hover group rounded-2xl p-5 flex flex-col justify-between gap-3"
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium" style={{ color: "var(--v14-ink-muted)" }}>
@@ -646,8 +681,8 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
           {/* KPI 3: Inventory Valuation */}
           <motion.div
             variants={kpiItem}
-            whileHover={{ y: -2 }}
-            transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
+            whileHover={{ y: -3 }}
+            transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
             onClick={() => onNavigate("inventory")}
             role="button"
             tabIndex={0}
@@ -657,12 +692,7 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
                 onNavigate("inventory");
               }
             }}
-            className="group rounded-2xl border p-5 flex flex-col justify-between gap-3 text-start cursor-pointer"
-            style={{
-              backgroundColor: "var(--v14-card)",
-              borderColor: "var(--v14-border)",
-              boxShadow: "var(--v14-shadow)",
-            }}
+            className="afa-glass-card afa-glass-hover group rounded-2xl p-5 flex flex-col justify-between gap-3 text-start cursor-pointer"
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium" style={{ color: "var(--v14-ink-muted)" }}>
@@ -693,8 +723,8 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
           {/* KPI 4: Active Production Orders */}
           <motion.div
             variants={kpiItem}
-            whileHover={{ y: -2 }}
-            transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
+            whileHover={{ y: -3 }}
+            transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
             onClick={() => onNavigate("production")}
             role="button"
             tabIndex={0}
@@ -704,12 +734,7 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
                 onNavigate("production");
               }
             }}
-            className="group rounded-2xl border p-5 flex flex-col justify-between gap-3 text-start cursor-pointer"
-            style={{
-              backgroundColor: "var(--v14-card)",
-              borderColor: "var(--v14-border)",
-              boxShadow: "var(--v14-shadow)",
-            }}
+            className="afa-glass-card afa-glass-hover group rounded-2xl p-5 flex flex-col justify-between gap-3 text-start cursor-pointer"
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium" style={{ color: "var(--v14-ink-muted)" }}>
@@ -742,26 +767,23 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
 
         {/* 3. Row 2 — Primary Analytics Grid (8 cols + 4 cols) */}
         <section className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-          {/* Sales & Revenue Area Chart */}
-          <div
-            className="xl:col-span-8 rounded-2xl border p-5 sm:p-6 flex flex-col gap-4"
-            style={{
-              backgroundColor: "var(--v14-card)",
-              borderColor: "var(--v14-border)",
-              boxShadow: "var(--v14-shadow)",
-            }}
-          >
+          {/* Sales & Revenue Area / Overview Chart */}
+          <div className="afa-glass-card xl:col-span-8 rounded-2xl p-5 sm:p-6 flex flex-col gap-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h3 className="text-sm font-bold">
                   {chartMode === "revenue"
                     ? t("تحليل المبيعات والإيرادات", "Analytique des ventes")
-                    : t("صافي التدفق والمصاريف", "Trésorerie nette & charges")}
+                    : chartMode === "cashflow"
+                      ? t("صافي التدفق والمصاريف", "Trésorerie nette & charges")
+                      : t("نظرة شاملة: المبيعات مقابل التحصيل والمصاريف", "Vue globale : Ventes, encaissements & charges")}
                 </h3>
                 <p className="text-xs mt-0.5" style={{ color: "var(--v14-ink-muted)" }}>
                   {chartMode === "revenue"
                     ? t("منحنى الفواتير الصادرة في الفترة المحددة", "Courbe des factures émises sur la période")
-                    : t("مقارنة التحصيل النقدي بالمصاريف اليومية", "Encaissements comparés aux charges")}
+                    : chartMode === "cashflow"
+                      ? t("مقارنة التحصيل النقدي بالمصاريف اليومية", "Encaissements comparés aux charges")
+                      : t("متابعة دقيقة لمعدل التحصيل ومتوسط الفاتورة والذمم", "Suivi du taux d'encaissement et panier moyen")}
                 </p>
               </div>
 
@@ -773,6 +795,7 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
                   [
                     { key: "revenue", ar: "المبيعات", fr: "Ventes" },
                     { key: "cashflow", ar: "الربح / المصاريف", fr: "Net / Charges" },
+                    { key: "overview", ar: "نظرة عامة", fr: "Aperçu" },
                   ] as const
                 ).map((m) => {
                   const active = chartMode === m.key;
@@ -795,6 +818,37 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
               </div>
             </div>
 
+            {/* Revenue Overview Quick KPI Strip */}
+            <div className="grid grid-cols-3 gap-2.5 text-xs">
+              <div className="rounded-xl border border-[var(--v14-border-subtle)] bg-[var(--v14-pill-bg)]/45 px-3 py-2">
+                <div className="text-[10px]" style={{ color: "var(--v14-ink-muted)" }}>
+                  {t("معدل التحصيل", "Taux d'encaissement")}
+                </div>
+                <div className="font-mono font-bold text-sm tabular-nums text-[var(--v14-positive)]">
+                  {revenueOverview.collectionRate}%
+                </div>
+              </div>
+              <div className="rounded-xl border border-[var(--v14-border-subtle)] bg-[var(--v14-pill-bg)]/45 px-3 py-2">
+                <div className="text-[10px]" style={{ color: "var(--v14-ink-muted)" }}>
+                  {t("متوسط الفاتورة", "Panier moyen")}
+                </div>
+                <div className="font-mono font-bold text-sm tabular-nums truncate">
+                  {formatDZD(revenueOverview.avgOrderValue, lang)}
+                </div>
+              </div>
+              <div className="rounded-xl border border-[var(--v14-border-subtle)] bg-[var(--v14-pill-bg)]/45 px-3 py-2">
+                <div className="text-[10px]" style={{ color: "var(--v14-ink-muted)" }}>
+                  {t("مستحق التحصيل", "Reste à encaisser")}
+                </div>
+                <div
+                  className="font-mono font-bold text-sm tabular-nums truncate"
+                  style={{ color: revenueOverview.outstandingPeriod > 0 ? "var(--v14-alert)" : "var(--v14-ink)" }}
+                >
+                  {formatDZD(revenueOverview.outstandingPeriod, lang)}
+                </div>
+              </div>
+            </div>
+
             <AnimatePresence mode="wait">
               <motion.div
                 key={`${period}-${chartMode}`}
@@ -802,7 +856,7 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
                 transition={{ duration: 0.2, ease: EASE_OUT_EXPO }}
-                className="h-[270px] w-full"
+                className="h-[250px] w-full"
               >
                 {periodData.series.length === 0 ? (
                   <div
@@ -824,6 +878,29 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
                       </button>
                     )}
                   </div>
+                ) : chartMode === "overview" ? (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={periodData.series} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
+                      <CartesianGrid vertical={false} strokeDasharray="3 3" stroke={gridStroke} />
+                      <XAxis dataKey="label" tick={{ fontSize: 11, fill: tickFill }} axisLine={false} tickLine={false} />
+                      <YAxis tick={{ fontSize: 11, fill: tickFill }} axisLine={false} tickLine={false} width={56} />
+                      <Tooltip
+                        contentStyle={tooltipStyle}
+                        formatter={(val: number, name: string) => {
+                          const lbl =
+                            name === "revenue"
+                              ? t("المبيعات", "Ventes")
+                              : name === "collected"
+                                ? t("المحصّل", "Encaissé")
+                                : t("المصاريف", "Charges");
+                          return [formatDZD(Number(val), lang), lbl];
+                        }}
+                      />
+                      <Bar dataKey="revenue" fill={primaryStroke} radius={[5, 5, 0, 0]} maxBarSize={20} />
+                      <Bar dataKey="collected" fill={accentStroke} radius={[5, 5, 0, 0]} maxBarSize={20} />
+                      <Bar dataKey="expenses" fill={isDark ? "#FCA5A5" : "#991B1B"} radius={[5, 5, 0, 0]} maxBarSize={20} />
+                    </BarChart>
+                  </ResponsiveContainer>
                 ) : (
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart data={periodData.series} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
@@ -907,14 +984,7 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
           </div>
 
           {/* Production & Stock Breakdown Donut Card */}
-          <div
-            className="xl:col-span-4 rounded-2xl border p-5 sm:p-6 flex flex-col gap-4"
-            style={{
-              backgroundColor: "var(--v14-card)",
-              borderColor: "var(--v14-border)",
-              boxShadow: "var(--v14-shadow)",
-            }}
-          >
+          <div className="afa-glass-card xl:col-span-4 rounded-2xl p-5 sm:p-6 flex flex-col gap-4">
             <div className="flex items-start justify-between gap-2">
               <h3 className="text-sm font-bold">{t("التوزيع والتفصيل", "Répartition")}</h3>
               <div
@@ -1020,14 +1090,7 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
         {/* 3b. Row 3 — Deep Sales & Payment Analytics (6 cols + 6 cols) */}
         <section className="grid grid-cols-1 xl:grid-cols-12 gap-5">
           {/* Top-Selling Models Horizontal Bar Chart */}
-          <div
-            className="xl:col-span-6 rounded-2xl border p-5 sm:p-6 flex flex-col gap-4"
-            style={{
-              backgroundColor: "var(--v14-card)",
-              borderColor: "var(--v14-border)",
-              boxShadow: "var(--v14-shadow)",
-            }}
-          >
+          <div className="afa-glass-card xl:col-span-6 rounded-2xl p-5 sm:p-6 flex flex-col gap-4">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h3 className="text-sm font-bold">{t("أكثر الموديلات مبيعاً", "Meilleures ventes")}</h3>
@@ -1084,14 +1147,7 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
           </div>
 
           {/* Payment Methods vs Expense Categories Donut Chart */}
-          <div
-            className="xl:col-span-6 rounded-2xl border p-5 sm:p-6 flex flex-col gap-4"
-            style={{
-              backgroundColor: "var(--v14-card)",
-              borderColor: "var(--v14-border)",
-              boxShadow: "var(--v14-shadow)",
-            }}
-          >
+          <div className="afa-glass-card xl:col-span-6 rounded-2xl p-5 sm:p-6 flex flex-col gap-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h3 className="text-sm font-bold">
@@ -1203,14 +1259,7 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
         {/* 4. Row 4 — Operational Action Grid (6 cols + 6 cols) */}
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Recent Sales & Invoices Table */}
-          <div
-            className="lg:col-span-6 rounded-2xl border p-5 sm:p-6 flex flex-col gap-4"
-            style={{
-              backgroundColor: "var(--v14-card)",
-              borderColor: "var(--v14-border)",
-              boxShadow: "var(--v14-shadow)",
-            }}
-          >
+          <div className="afa-glass-card lg:col-span-6 rounded-2xl p-5 sm:p-6 flex flex-col gap-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-bold">{t("أحدث المبيعات والفواتير", "Factures récentes")}</h3>
               <button
@@ -1292,14 +1341,7 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
           </div>
 
           {/* Alerts & Active Production Tabbed Panel */}
-          <div
-            className="lg:col-span-6 rounded-2xl border p-5 sm:p-6 flex flex-col gap-4"
-            style={{
-              backgroundColor: "var(--v14-card)",
-              borderColor: "var(--v14-border)",
-              boxShadow: "var(--v14-shadow)",
-            }}
-          >
+          <div className="afa-glass-card lg:col-span-6 rounded-2xl p-5 sm:p-6 flex flex-col gap-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div
                 className="inline-flex p-1 rounded-xl border text-xs font-semibold"
@@ -1445,6 +1487,133 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
               )}
             </AnimatePresence>
           </div>
+        </section>
+
+        {/* 5. Row 5 — Customer Management & Top Buyers Panel */}
+        <section className="afa-glass-card rounded-2xl p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                style={{
+                  backgroundColor: isDark ? "rgba(228, 208, 174, 0.14)" : "rgba(100, 40, 62, 0.1)",
+                  color: "var(--accent)",
+                }}
+              >
+                <LucideIcon name="Users" size={18} />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold truncate">
+                  {t("إدارة وأفضل الزبونات", "Gestion & meilleures clientes")}
+                </h3>
+                <p className="text-xs truncate" style={{ color: "var(--v14-ink-muted)" }}>
+                  {t("العميلات الأكثر شراءً والرصيد المتبقي للتحصيل", "Top clientes par achats et soldes à encaisser")}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              <span
+                className="px-2.5 py-1 rounded-full font-mono font-semibold tabular-nums"
+                style={{ backgroundColor: "var(--v14-pill-bg)", color: "var(--v14-ink)" }}
+              >
+                {customerAnalytics.totalCustomers} {t("زبونة", "clientes")}
+              </span>
+              <span
+                className="px-2.5 py-1 rounded-full font-mono font-semibold tabular-nums"
+                style={{ backgroundColor: "var(--v14-positive-soft)", color: "var(--v14-positive)" }}
+              >
+                {customerAnalytics.activeBuyers} {t("نشطة", "actives")}
+              </span>
+              {customerAnalytics.outstandingTotal > 0 && (
+                <span
+                  className="px-2.5 py-1 rounded-full font-mono font-semibold tabular-nums"
+                  style={{ backgroundColor: "var(--v14-alert-soft)", color: "var(--v14-alert)" }}
+                >
+                  {t("ذمم:", "Solde:")} {formatDZD(customerAnalytics.outstandingTotal, lang)}
+                </span>
+              )}
+              {canViewCustomers && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate("customers")}
+                  className="min-h-[34px] px-3.5 rounded-xl bg-[#64283E] hover:bg-[#4E1F30] text-[#F4EEE7] font-semibold flex items-center gap-1.5 transition-colors"
+                >
+                  <span>{t("إدارة الزبونات", "Gérer clientes")}</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {customerAnalytics.topCustomers.length === 0 ? (
+            <div
+              className="rounded-xl border border-dashed p-6 text-center text-xs space-y-2"
+              style={{ borderColor: "var(--v14-border)", color: "var(--v14-ink-muted)" }}
+            >
+              <LucideIcon name="Users" size={22} className="mx-auto opacity-45" />
+              <p>
+                {t(
+                  "لا توجد ملفات زبونات مسجّلة بعد — أضيفي أول زبونة من قسم الزبونات أو عند إنشاء فاتورة.",
+                  "Aucune cliente enregistrée pour le moment."
+                )}
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3">
+              {customerAnalytics.topCustomers.map((cust, idx) => {
+                const initials = (cust.name || "C").trim().slice(0, 2).toUpperCase();
+                return (
+                  <button
+                    key={cust.id}
+                    type="button"
+                    onClick={() => {
+                      if (canViewCustomers) onNavigate("customers");
+                    }}
+                    className="afa-glass-card afa-glass-hover rounded-xl p-3.5 text-start flex flex-col justify-between gap-3 cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div
+                        className="w-9 h-9 rounded-full flex items-center justify-center font-mono text-xs font-bold shrink-0"
+                        style={{
+                          backgroundColor: idx === 0 ? "#64283E" : isDark ? "rgba(228,208,174,0.16)" : "rgba(228,208,174,0.55)",
+                          color: idx === 0 ? "#E4D0AE" : "var(--v14-ink)",
+                        }}
+                      >
+                        {initials}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold truncate">{cust.name}</div>
+                        <div className="text-[10px] truncate" style={{ color: "var(--v14-ink-muted)" }}>
+                          {cust.city || cust.phone || t("ملف عميلة", "Cliente")}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="pt-2 border-t flex items-end justify-between gap-2 text-[11px]" style={{ borderColor: "var(--v14-border-subtle)" }}>
+                      <div className="min-w-0">
+                        <div className="text-[10px]" style={{ color: "var(--v14-ink-muted)" }}>
+                          {cust.ordersCount > 0
+                            ? t(`${cust.ordersCount} فاتورة`, `${cust.ordersCount} fact.`)
+                            : t("إجمالي الشراء", "Total achats")}
+                        </div>
+                        <div className="font-mono font-bold tabular-nums truncate" style={{ color: "var(--accent)" }}>
+                          {formatDZD(cust.computedSpend, lang)}
+                        </div>
+                      </div>
+                      {Number(cust.balance || 0) > 0 && (
+                        <span
+                          className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold shrink-0"
+                          style={{ backgroundColor: "var(--v14-alert-soft)", color: "var(--v14-alert)" }}
+                        >
+                          {formatDZD(Number(cust.balance), lang)}
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </section>
       </div>
     </MotionConfig>
