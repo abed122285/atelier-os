@@ -17,6 +17,7 @@ import { BarcodeSvg } from "@/components/ui/BarcodeSvg";
 import { ModelImagesState, MultiAngleImageUploader } from "@/components/ui/MultiAngleImageUploader";
 import { ProductQrModal } from "@/components/ui/ProductQrCard";
 import { InlineCategoryField } from "@/components/ui/InlineCategoryField";
+import { LuxuryColorPicker } from "@/components/ui/LuxuryColorPicker";
 import { buildPublicProductUrl, generateQrDataUrl } from "@/lib/qr";
 
 interface ModelsCatalogProps {
@@ -88,9 +89,7 @@ export function ModelsCatalogView({
   const [activeScaleFilter, setActiveScaleFilter] = useState<string>("ALL");
   const [matrixRows, setMatrixRows] = useState<VariantMatrixRow[]>([]);
 
-  // Quick inline color adder
-  const [quickColorOpen, setQuickColorOpen] = useState(false);
-  const [quickColor, setQuickColor] = useState({ code: "", nameAr: "", nameFr: "", hexCode: "#64283E" });
+
   const [qrTarget, setQrTarget] = useState<{ code: string; barcode?: string; title: string; meta?: string; price?: string } | null>(null);
 
   const scaleNames = useMemo(() => {
@@ -171,23 +170,6 @@ export function ModelsCatalogView({
         existingByKey,
       })
     );
-  };
-
-  const handleQuickAddColor = async () => {
-    if (!quickColor.code.trim() || !quickColor.nameAr.trim()) return;
-    const res = await upsertColor({
-      code: quickColor.code.trim().toUpperCase(),
-      nameAr: quickColor.nameAr.trim(),
-      nameFr: quickColor.nameFr.trim() || quickColor.nameAr.trim(),
-      hexCode: quickColor.hexCode,
-      isActive: true,
-      sortOrder: colors.length + 1,
-    });
-    if (res?.ok) {
-      setSelectedColorCodes((prev) => Array.from(new Set([...prev, quickColor.code.trim().toUpperCase()])));
-      setQuickColor({ code: "", nameAr: "", nameFr: "", hexCode: "#64283E" });
-      setQuickColorOpen(false);
-    }
   };
 
   const handleSubmitModel = async (e: React.FormEvent) => {
@@ -707,64 +689,19 @@ export function ModelsCatalogView({
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-bold flex items-center gap-1.5">
-                  <LucideIcon name="Palette" size={14} />
+                  <LucideIcon name="Palette" size={15} className="text-[var(--accent)]" />
                   <span>{t("مصفوفة الألوان × المقاسات (توليد SKU تلقائياً)", "Matrice Couleurs × Tailles (SKUs automatiques)")}</span>
                 </h3>
-                <button
-                  type="button"
-                  onClick={() => setQuickColorOpen((v) => !v)}
-                  className="px-2.5 py-1 rounded-lg border text-[11px] font-semibold"
-                  style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
-                >
-                  + {t("لون سريع", "Couleur rapide")}
-                </button>
               </div>
 
-              {quickColorOpen && (
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 p-3 rounded-xl border" style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}>
-                  <input placeholder="CODE (ex: WHT)" value={quickColor.code} onChange={(e) => setQuickColor({ ...quickColor, code: e.target.value })} className="px-2 py-1.5 rounded-lg border font-mono" style={{ borderColor: "var(--border)" }} />
-                  <input placeholder={t("الاسم بالعربية", "Nom AR")} value={quickColor.nameAr} onChange={(e) => setQuickColor({ ...quickColor, nameAr: e.target.value })} className="px-2 py-1.5 rounded-lg border" style={{ borderColor: "var(--border)" }} />
-                  <input placeholder={t("الاسم بالفرنسية", "Nom FR")} value={quickColor.nameFr} onChange={(e) => setQuickColor({ ...quickColor, nameFr: e.target.value })} className="px-2 py-1.5 rounded-lg border" style={{ borderColor: "var(--border)" }} />
-                  <input type="color" value={quickColor.hexCode} onChange={(e) => setQuickColor({ ...quickColor, hexCode: e.target.value })} className="w-full h-8 rounded-lg border cursor-pointer" style={{ borderColor: "var(--border)" }} />
-                  <button type="button" onClick={handleQuickAddColor} className="rounded-lg text-white font-semibold" style={{ backgroundColor: "var(--accent)" }}>
-                    {t("إضافة اللون", "Ajouter")}
-                  </button>
-                </div>
-              )}
-
-              {/* Color Swatches */}
-              <div className="space-y-1.5">
-                <div className="text-[11px] font-semibold" style={{ color: "var(--text-secondary)" }}>
-                  {t("الألوان المتاحة:", "Couleurs :")}
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {colors.map((c) => {
-                    const active = selectedColorCodes.includes(c.code);
-                    return (
-                      <button
-                        key={c.code}
-                        type="button"
-                        onClick={() =>
-                          setSelectedColorCodes((prev) =>
-                            active ? prev.filter((x) => x !== c.code) : [...prev, c.code]
-                          )
-                        }
-                        className="px-2.5 py-1.5 rounded-xl border text-[11px] font-medium flex items-center gap-2 transition-colors"
-                        style={{
-                          borderColor: active ? "var(--accent)" : "var(--border)",
-                          backgroundColor: active ? "var(--accent-soft)" : "var(--surface)",
-                        }}
-                      >
-                        <span
-                          className="w-3.5 h-3.5 rounded-full border border-black/15 shrink-0"
-                          style={{ backgroundColor: c.hexCode }}
-                        />
-                        <span>{isAr ? c.nameAr : c.nameFr}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              <LuxuryColorPicker
+                colors={colors}
+                selectedCodes={selectedColorCodes}
+                onChangeSelected={setSelectedColorCodes}
+                onUpsertColor={canManageCategories ? upsertColor : undefined}
+                lang={lang}
+                t={t}
+              />
 
               {/* Size Chips */}
               <div className="space-y-2">
@@ -778,11 +715,11 @@ export function ModelsCatalogView({
                         key={sc}
                         type="button"
                         onClick={() => setActiveScaleFilter(sc)}
-                        className="px-2 py-0.5 rounded-lg border text-[10px] font-semibold"
-                        style={{
-                          borderColor: activeScaleFilter === sc ? "var(--accent)" : "var(--border)",
-                          backgroundColor: activeScaleFilter === sc ? "var(--accent-soft)" : "var(--surface)",
-                        }}
+                        className={`px-2.5 py-1 rounded-lg border text-[10px] font-semibold transition-colors ${
+                          activeScaleFilter === sc
+                            ? "bg-[#E4D0AE] text-[#382B29] border-[#B18B56]"
+                            : "bg-[var(--v14-card)] text-[var(--v14-ink-muted)] border-[var(--v14-border)]"
+                        }`}
                       >
                         {sc}
                       </button>
@@ -803,11 +740,11 @@ export function ModelsCatalogView({
                               active ? prev.filter((x) => x !== s.code) : [...prev, s.code]
                             )
                           }
-                          className="min-w-[40px] px-2.5 py-1.5 rounded-xl border text-[11px] font-mono font-semibold"
-                          style={{
-                            borderColor: active ? "var(--accent)" : "var(--border)",
-                            backgroundColor: active ? "var(--accent-soft)" : "var(--surface)",
-                          }}
+                          className={`min-w-[44px] min-h-[38px] px-3 py-1.5 rounded-xl border text-[11px] font-mono font-semibold transition-colors ${
+                            active
+                              ? "bg-[#64283E] text-[#F4EEE7] border-[#64283E]"
+                              : "bg-[var(--v14-card)] text-[var(--color-text)] border-[var(--v14-border)] hover:bg-[var(--afa-champagne-soft)]/50"
+                          }`}
                         >
                           {isAr ? s.labelAr : s.labelFr}
                         </button>
