@@ -298,7 +298,9 @@ export async function GET(request: NextRequest) {
       ? (await admin.from("cash_movements").select("*").eq("organization_id", orgId).order("created_at", { ascending: false })).data || []
       : [];
 
-    const [warehouses, colors, sizes, units, productionStages, billOfMaterials] = await Promise.all([
+    const canViewAudit =
+      user.accountType === "OWNER" || evaluateUserPermission(user, "settings.manage");
+    const [warehouses, colors, sizes, units, productionStages, billOfMaterials, auditLogs] = await Promise.all([
       safeOptionalSelect(admin.from("warehouses").select("*").eq("organization_id", orgId).order("is_default", { ascending: false })),
       safeOptionalSelect(admin.from("atelier_colors").select("*").eq("organization_id", orgId).order("sort_order", { ascending: true })),
       safeOptionalSelect(admin.from("atelier_sizes").select("*").eq("organization_id", orgId).order("sort_order", { ascending: true })),
@@ -307,12 +309,15 @@ export async function GET(request: NextRequest) {
       canViewModels || canViewProduction
         ? safeOptionalSelect(admin.from("bill_of_materials").select("*, bill_of_material_items(*)").eq("organization_id", orgId).eq("is_active", true))
         : Promise.resolve([]),
+      canViewAudit
+        ? safeOptionalSelect(admin.from("audit_logs").select("id, action_code, actor_username, actor_role, entity_type, entity_id, summary_ar, summary_fr, created_at").eq("organization_id", orgId).order("created_at", { ascending: false }).limit(100))
+        : Promise.resolve([]),
     ]);
 
     return NextResponse.json({
       ok: true,
       system: "ATELIER OS — Maison AFAF EL ASSLI",
-      version: "3.0.0",
+      version: "3.1.0",
       currentAlgiersDate: getAlgiersCurrentDateIso(),
       data: {
         settings,
@@ -338,6 +343,7 @@ export async function GET(request: NextRequest) {
         refunds,
         expenses,
         cashMovements,
+        auditLogs,
       },
     });
   } catch {

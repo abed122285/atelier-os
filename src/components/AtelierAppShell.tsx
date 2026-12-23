@@ -1,24 +1,43 @@
 "use client";
 
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useCallback } from "react";
+import dynamic from "next/dynamic";
+import { AnimatePresence, motion, MotionConfig } from "framer-motion";
 import { useAtelierStore, formatDZD } from "@/context/AtelierStoreContext";
 import { LucideIcon, LucideIconName } from "@/components/icons/LucideIcons";
 import { BlurText } from "@/components/react-bits/BlurText";
 import { AuthGateScreen } from "@/components/AuthGateScreen";
 import { AtelierEmptyState } from "@/components/ui/AtelierEmptyState";
-import { InventoryView, PurchasesView, SuppliersView } from "@/components/modules/CoreModules";
 import { DashboardV14 } from "@/components/modules/DashboardV14";
-import { ModelsCatalogView } from "@/components/modules/ModelsCatalogModule";
-import { ProductionView, FinishedProductsView } from "@/components/modules/ProductionModules";
-import {
-  InvoicesView,
-  PaymentsView,
-  CustomersView,
-  FinanceView,
-  ReportsView,
-} from "@/components/modules/CommercialModules";
-import { SettingsProView } from "@/components/modules/SettingsProView";
-import { UsersRbacView } from "@/components/modules/UsersRbacView";
+
+function TabSkeleton() {
+  return (
+    <div className="space-y-4 animate-pulse" aria-busy="true">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="h-28 rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)]" />
+        <div className="h-28 rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)]" />
+        <div className="h-28 rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] hidden lg:block" />
+      </div>
+      <div className="h-64 rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)]" />
+    </div>
+  );
+}
+
+const InventoryView = dynamic(() => import("@/components/modules/CoreModules").then((m) => m.InventoryView), { loading: () => <TabSkeleton /> });
+const PurchasesView = dynamic(() => import("@/components/modules/CoreModules").then((m) => m.PurchasesView), { loading: () => <TabSkeleton /> });
+const SuppliersView = dynamic(() => import("@/components/modules/CoreModules").then((m) => m.SuppliersView), { loading: () => <TabSkeleton /> });
+const ModelsCatalogView = dynamic(() => import("@/components/modules/ModelsCatalogModule").then((m) => m.ModelsCatalogView), { loading: () => <TabSkeleton /> });
+const ProductionView = dynamic(() => import("@/components/modules/ProductionModules").then((m) => m.ProductionView), { loading: () => <TabSkeleton /> });
+const FinishedProductsView = dynamic(() => import("@/components/modules/ProductionModules").then((m) => m.FinishedProductsView), { loading: () => <TabSkeleton /> });
+const InvoicesView = dynamic(() => import("@/components/modules/CommercialModules").then((m) => m.InvoicesView), { loading: () => <TabSkeleton /> });
+const PaymentsView = dynamic(() => import("@/components/modules/CommercialModules").then((m) => m.PaymentsView), { loading: () => <TabSkeleton /> });
+const CustomersView = dynamic(() => import("@/components/modules/CommercialModules").then((m) => m.CustomersView), { loading: () => <TabSkeleton /> });
+const FinanceView = dynamic(() => import("@/components/modules/CommercialModules").then((m) => m.FinanceView), { loading: () => <TabSkeleton /> });
+const ReportsView = dynamic(() => import("@/components/modules/CommercialModules").then((m) => m.ReportsView), { loading: () => <TabSkeleton /> });
+const SettingsProView = dynamic(() => import("@/components/modules/SettingsProView").then((m) => m.SettingsProView), { loading: () => <TabSkeleton /> });
+const UsersRbacView = dynamic(() => import("@/components/modules/UsersRbacView").then((m) => m.UsersRbacView), { loading: () => <TabSkeleton /> });
+const CommandPaletteModal = dynamic(() => import("@/components/ui/CommandPaletteModal").then((m) => m.CommandPaletteModal), { ssr: false });
+const QrScannerModal = dynamic(() => import("@/components/ui/QrScannerModal").then((m) => m.QrScannerModal), { ssr: false });
 
 type ModuleKey =
   | "dashboard"
@@ -94,6 +113,11 @@ export default function AtelierAppShell() {
     completeSale,
     recordInvoicePayment,
     addCustomer,
+    updateCustomer,
+    recordRefund,
+    cancelSale,
+    updateSaleNotes,
+    recordSupplierPayment,
     addExpense,
     updateWorkshopSettings,
     upsertColor,
@@ -113,6 +137,10 @@ export default function AtelierAppShell() {
   const [activeTab, setActiveTab] = useState<ModuleKey>("dashboard");
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scanFeedback, setScanFeedback] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
   const [productionPreset, setProductionPreset] = useState<{ modelId: string; color?: string; size?: string } | null>(null);
 
   const [posCart, setPosCart] = useState<
@@ -131,6 +159,22 @@ export default function AtelierAppShell() {
       document.documentElement.lang = lang;
     }
   }, [lang]);
+
+  useEffect(() => {
+    const id = setTimeout(() => setDebouncedQuery(searchQuery), 150);
+    return () => clearTimeout(id);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    const onGlobalKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCommandOpen((o) => !o);
+      }
+    };
+    window.addEventListener("keydown", onGlobalKey);
+    return () => window.removeEventListener("keydown", onGlobalKey);
+  }, []);
 
   useEffect(() => {
     if (state.workshop.defaultPrintFormat) {
@@ -152,7 +196,7 @@ export default function AtelierAppShell() {
   }, [authUser]);
 
   const filteredMaterials = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = debouncedQuery.trim().toLowerCase();
     if (!q) return state.materials;
     return state.materials.filter(
       (m: any) =>
@@ -160,18 +204,62 @@ export default function AtelierAppShell() {
         m.nameAr.toLowerCase().includes(q) ||
         m.nameFr.toLowerCase().includes(q)
     );
-  }, [state.materials, searchQuery]);
+  }, [state.materials, debouncedQuery]);
 
   const filteredFinished = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = debouncedQuery.trim().toLowerCase();
     if (!q) return state.finishedProducts;
     return state.finishedProducts.filter(
       (f: any) =>
         f.code.toLowerCase().includes(q) ||
+        (f.barcode || "").toLowerCase().includes(q) ||
         f.nameAr.toLowerCase().includes(q) ||
         f.nameFr.toLowerCase().includes(q)
     );
-  }, [state.finishedProducts, searchQuery]);
+  }, [state.finishedProducts, debouncedQuery]);
+
+  const handleQrScan = useCallback(
+    (code: string) => {
+      const upper = code.trim().toUpperCase();
+      if (!upper) return;
+      const fp = state.finishedProducts.find(
+        (f: any) => f.code.toUpperCase() === upper || (f.barcode || "").toUpperCase() === upper
+      );
+      if (fp) {
+        if (activeTab === "pos") {
+          if (fp.stock > 0) {
+            setPosCart((prev) => {
+              const existing = prev.find((i) => i.variantId === fp.id);
+              if (existing) {
+                if (existing.qty >= fp.stock) return prev;
+                return prev.map((i) => (i.variantId === fp.id ? { ...i, qty: i.qty + 1 } : i));
+              }
+              return [
+                ...prev,
+                { variantId: fp.id, code: fp.code, nameAr: fp.nameAr, nameFr: fp.nameFr, size: fp.size, color: fp.color, qty: 1, unitPrice: fp.price },
+              ];
+            });
+            setScanFeedback(isAr ? `تمت إضافة ${fp.code} إلى السلة` : `${fp.code} ajouté au panier`);
+          } else {
+            setScanFeedback(isAr ? `القطعة ${fp.code} غير متوفرة في المخزون` : `${fp.code} en rupture de stock`);
+          }
+        } else {
+          setSearchQuery(fp.code);
+          setActiveTab("finished");
+          setScanFeedback(isAr ? `تم العثور على ${fp.code}` : `Trouvé : ${fp.code}`);
+        }
+        setTimeout(() => setScanFeedback(""), 2800);
+        return;
+      }
+      setSearchQuery(upper);
+      const mat = state.materials.find((m: any) => m.code.toUpperCase() === upper);
+      if (mat) setActiveTab("inventory");
+      else setActiveTab("models");
+      setScanFeedback(isAr ? `تم البحث عن: ${upper}` : `Recherche : ${upper}`);
+      setTimeout(() => setScanFeedback(""), 2800);
+    },
+    [state.finishedProducts, state.materials, activeTab, isAr, setSearchQuery]
+  );
 
   // Mandatory Authentication Gate — zero ERP markup rendered before verified Supabase session
   if (authLoading) {
@@ -243,6 +331,7 @@ export default function AtelierAppShell() {
     (authUser.permissions || []).includes("sales.create");
 
   return (
+    <MotionConfig reducedMotion="user">
     <div
       dir={isAr ? "rtl" : "ltr"}
       className="min-h-screen flex flex-col md:flex-row bg-[var(--color-background)] text-[var(--color-text)]"
@@ -367,13 +456,23 @@ export default function AtelierAppShell() {
           </div>
 
           <div className="flex items-center gap-2">
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={t("بحث بالكود أو الاسم...", "Rechercher code, nom...")}
-              className="hidden sm:block px-3.5 py-2 rounded-xl text-xs border border-[var(--v14-border)] bg-[var(--color-background)] text-[var(--color-text)] placeholder:text-[var(--v14-ink-muted)]/75"
-            />
+            <button
+              type="button"
+              onClick={() => setCommandOpen(true)}
+              className="hidden sm:flex min-h-[40px] items-center gap-2 px-3 py-2 rounded-xl text-xs border border-[var(--v14-border)] bg-[var(--color-background)] text-[var(--v14-ink-muted)] hover:bg-[var(--afa-champagne-soft)] transition-colors"
+            >
+              <LucideIcon name="Search" size={14} />
+              <span>{t("بحث سريع...", "Recherche...")}</span>
+              <kbd className="hidden lg:inline px-1.5 py-0.5 rounded border border-[var(--v14-border)] text-[10px] font-mono">Ctrl+K</kbd>
+            </button>
+            <button
+              type="button"
+              aria-label={t("مسح QR أو باركود", "Scanner QR / code-barres")}
+              onClick={() => setScannerOpen(true)}
+              className="min-w-[40px] min-h-[40px] px-2.5 py-2 rounded-xl text-xs border border-[var(--v14-border)] bg-[var(--v14-card)] text-[var(--color-text)] flex items-center justify-center transition-colors hover:bg-[var(--afa-champagne-soft)]"
+            >
+              <LucideIcon name="ScanLine" size={16} />
+            </button>
             <button
               type="button"
               onClick={() => setLang(isAr ? "fr" : "ar")}
@@ -426,6 +525,22 @@ export default function AtelierAppShell() {
             </div>
           )}
 
+          {scanFeedback && (
+            <div className="rounded-xl border border-[#B18B56]/40 bg-[var(--afa-champagne-soft)] px-4 py-2.5 text-xs font-semibold text-[#382B29] flex items-center gap-2">
+              <LucideIcon name="QrCode" size={15} />
+              <span>{scanFeedback}</span>
+            </div>
+          )}
+
+          <AnimatePresence mode="wait">
+          <motion.div
+            key={activeTab}
+            initial={{ opacity: 0, y: 5 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -3 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            className="space-y-6"
+          >
           {activeTab === "dashboard" && (
             <DashboardV14
               onNavigate={setActiveTab}
@@ -453,7 +568,14 @@ export default function AtelierAppShell() {
           )}
 
           {activeTab === "suppliers" && (
-            <SuppliersView state={state} kpis={kpis} lang={lang} t={t} addSupplier={addSupplier} />
+            <SuppliersView
+              state={state}
+              kpis={kpis}
+              lang={lang}
+              t={t}
+              addSupplier={addSupplier}
+              recordSupplierPayment={recordSupplierPayment}
+            />
           )}
 
           {activeTab === "models" && (
@@ -528,6 +650,8 @@ export default function AtelierAppShell() {
                           <img
                             src={fp.image || "/assets/abaya_black.webp"}
                             alt={fp.nameFr}
+                            loading="lazy"
+                            decoding="async"
                             className="w-12 h-12 rounded-xl object-cover shrink-0"
                           />
                           <div className="min-w-0">
@@ -665,6 +789,8 @@ export default function AtelierAppShell() {
               setPreviewInvoiceId={setPreviewInvoiceId}
               printFormat={printFormat}
               setPrintFormat={setPrintFormat}
+              onCancelSale={cancelSale}
+              onUpdateSaleNotes={updateSaleNotes}
             />
           )}
 
@@ -675,11 +801,19 @@ export default function AtelierAppShell() {
               lang={lang}
               t={t}
               recordInvoicePayment={recordInvoicePayment}
+              recordRefund={recordRefund}
             />
           )}
 
           {activeTab === "customers" && (
-            <CustomersView state={state} kpis={kpis} lang={lang} t={t} addCustomer={addCustomer} />
+            <CustomersView
+              state={state}
+              kpis={kpis}
+              lang={lang}
+              t={t}
+              addCustomer={addCustomer}
+              updateCustomer={updateCustomer}
+            />
           )}
 
           {activeTab === "finance" && (
@@ -713,6 +847,8 @@ export default function AtelierAppShell() {
               deleteWarehouse={deleteWarehouse}
             />
           )}
+          </motion.div>
+          </AnimatePresence>
         </main>
       </div>
 
@@ -758,6 +894,30 @@ export default function AtelierAppShell() {
           <span>{t("المزيد", "Plus")}</span>
         </button>
       </nav>
+
+      <CommandPaletteModal
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        navItems={visibleNavItems}
+        state={state}
+        lang={lang}
+        onNavigate={(tab) => setActiveTab(tab)}
+        onOpenScanner={() => setScannerOpen(true)}
+        onViewInvoice={(id) => {
+          setPreviewInvoiceId(id);
+          setActiveTab("invoices");
+        }}
+        onToggleLang={() => setLang(isAr ? "fr" : "ar")}
+        onToggleTheme={() => setTheme(isDark ? "light" : "dark")}
+      />
+
+      <QrScannerModal
+        open={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        onScan={handleQrScan}
+        isAr={isAr}
+      />
     </div>
+    </MotionConfig>
   );
 }

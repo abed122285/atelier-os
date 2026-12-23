@@ -6,6 +6,8 @@ import { openPrintableBarcodeLabels, openPrintableWorkOrder, ProductionStage } f
 import { LucideIcon } from "@/components/icons/LucideIcons";
 import { AtelierModal } from "@/components/ui/AtelierModal";
 import { BarcodeSvg } from "@/components/ui/BarcodeSvg";
+import { ProductQrModal } from "@/components/ui/ProductQrCard";
+import { buildPublicProductUrl, generateQrDataUrl } from "@/lib/qr";
 
 interface ProductionSharedProps {
   state: any;
@@ -140,6 +142,8 @@ export function ProductionView({
       };
     });
     const stageObj = stages.find((s) => s.code === po.stageCode);
+    const qrTargetCode = mod?.code || po.code;
+    void generateQrDataUrl(buildPublicProductUrl(qrTargetCode), { size: 180, margin: 1 }).then((qrDataUrl) =>
     openPrintableWorkOrder({
       houseName: isAr ? state.workshop.nameAr || state.workshop.name : state.workshop.nameFr || state.workshop.name,
       orderCode: po.code,
@@ -151,9 +155,10 @@ export function ProductionView({
       artisan: po.artisan,
       stage: stageObj ? (isAr ? stageObj.nameAr : stageObj.nameFr) : po.stageCode,
       dueDate: po.dueDate,
+      qrDataUrl,
       bomLines,
       notes: po.qcNotes || undefined,
-    });
+    }));
   };
 
   const colorOptions = (state.colors || []).map((c: any) => (isAr ? c.nameAr : c.nameFr));
@@ -526,6 +531,7 @@ export function FinishedProductsView({
   const [colorFilter, setColorFilter] = useState("ALL");
   const [sizeFilter, setSizeFilter] = useState("ALL");
   const [stockFilter, setStockFilter] = useState<"ALL" | "IN_STOCK" | "LOW" | "OUT">("ALL");
+  const [qrTarget, setQrTarget] = useState<any | null>(null);
 
   const uniqueColors = useMemo(
     () => Array.from(new Set(filteredFinished.map((f) => f.color).filter(Boolean))) as string[],
@@ -547,18 +553,23 @@ export function FinishedProductsView({
     });
   }, [filteredFinished, colorFilter, sizeFilter, stockFilter]);
 
-  const handlePrintLabels = (items: any[]) => {
-    openPrintableBarcodeLabels({
-      houseName: state?.workshop?.nameAr || state?.workshop?.name || "AFAF EL ASSLI",
-      widthMm: state?.workshop?.barcodeWidthMm || 50,
-      heightMm: state?.workshop?.barcodeHeightMm || 30,
-      labels: items.map((fp) => ({
+  const handlePrintLabels = async (items: any[]) => {
+    const labels = await Promise.all(
+      items.map(async (fp) => ({
         title: isAr ? fp.nameAr : fp.nameFr,
         sku: fp.code,
         barcode: fp.barcode || fp.code,
         meta: `${fp.color} / ${fp.size}`,
         price: formatDZD(fp.price, lang),
-      })),
+        qrDataUrl: await generateQrDataUrl(buildPublicProductUrl(fp.code), { size: 180, margin: 1 }),
+      }))
+    );
+    await openPrintableBarcodeLabels({
+      houseName: state?.workshop?.nameAr || state?.workshop?.name || "AFAF EL ASLI",
+      widthMm: state?.workshop?.barcodeWidthMm || 50,
+      heightMm: state?.workshop?.barcodeHeightMm || 35,
+      includeQr: true,
+      labels,
     });
   };
 
@@ -603,7 +614,7 @@ export function FinishedProductsView({
           return (
             <div key={fp.id} className="rounded-2xl border overflow-hidden flex flex-col" style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}>
               <div className="h-44 bg-[#2E141F] relative">
-                <img src={fp.image || "/assets/abaya_black.webp"} alt={fp.nameFr} className="w-full h-full object-cover" />
+                <img src={fp.image || "/assets/abaya_black.webp"} alt={fp.nameFr} loading="lazy" decoding="async" className="w-full h-full object-cover" />
                 <span className="absolute top-3 start-3 px-2.5 py-1 rounded-full text-[11px] font-mono bg-[#64283E]/90 text-[#E4D0AE]">{fp.code}</span>
                 <span className={`absolute top-3 end-3 px-2.5 py-1 rounded-full text-[11px] font-mono ${fp.stock <= 0 ? "bg-red-900/90 text-red-200" : fp.stock <= (fp.reorderLevel ?? 2) ? "bg-amber-900/90 text-amber-200" : "bg-emerald-950/90 text-emerald-300"}`}>
                   {fp.stock} {t("في المخزون", "en stock")}
@@ -628,9 +639,18 @@ export function FinishedProductsView({
                   <div className="flex gap-1.5">
                     <button
                       type="button"
-                      onClick={() => handlePrintLabels([fp])}
-                      aria-label={t("طباعة باركود", "Imprimer code-barres")}
-                      className="min-w-[38px] min-h-[38px] rounded-xl border flex items-center justify-center"
+                      onClick={() => setQrTarget(fp)}
+                      aria-label={t("عرض رمز QR", "Afficher code QR")}
+                      className="min-w-[38px] min-h-[38px] rounded-xl border flex items-center justify-center hover:bg-[var(--afa-champagne-soft)] transition-colors"
+                      style={{ borderColor: "var(--border)" }}
+                    >
+                      <LucideIcon name="QrCode" size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handlePrintLabels([fp])}
+                      aria-label={t("طباعة باركود وQR", "Imprimer étiquette QR")}
+                      className="min-w-[38px] min-h-[38px] rounded-xl border flex items-center justify-center hover:bg-[var(--afa-champagne-soft)] transition-colors"
                       style={{ borderColor: "var(--border)" }}
                     >
                       <LucideIcon name="Printer" size={14} />
@@ -652,6 +672,21 @@ export function FinishedProductsView({
           );
         })}
       </div>
+      {qrTarget && (
+        <ProductQrModal
+          open={Boolean(qrTarget)}
+          onClose={() => setQrTarget(null)}
+          code={qrTarget.code}
+          barcode={qrTarget.barcode || qrTarget.code}
+          title={isAr ? qrTarget.nameAr : qrTarget.nameFr}
+          meta={`${qrTarget.color} • ${qrTarget.size}`}
+          price={formatDZD(qrTarget.price, lang)}
+          houseName={state?.workshop?.nameAr || state?.workshop?.name || "AFAF EL ASLI"}
+          widthMm={state?.workshop?.barcodeWidthMm || 50}
+          heightMm={state?.workshop?.barcodeHeightMm || 35}
+          isAr={isAr}
+        />
+      )}
     </div>
   );
 }

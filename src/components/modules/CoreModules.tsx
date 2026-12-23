@@ -719,9 +719,20 @@ export function SuppliersView({
   lang,
   t,
   addSupplier,
-}: ModuleSharedProps & { addSupplier: (s: any) => Promise<{ ok: boolean } | void> }) {
+  recordSupplierPayment,
+}: ModuleSharedProps & {
+  addSupplier: (s: any) => Promise<{ ok: boolean } | void>;
+  recordSupplierPayment?: (payload: {
+    supplierId: string;
+    amount: number;
+    paymentMethod: string;
+    notes?: string;
+  }) => Promise<{ ok: boolean } | void>;
+}) {
   const [showAdd, setShowAdd] = useState(false);
   const [form, setForm] = useState({ name: "", city: "", phone: "", specialty: "" });
+  const [payTarget, setPayTarget] = useState<any | null>(null);
+  const [payForm, setPayForm] = useState({ amount: 0, paymentMethod: "CASH", notes: "" });
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -768,10 +779,58 @@ export function SuppliersView({
                 <div className="text-sm font-mono font-bold tabular-nums" style={{ color: "var(--accent)" }}>{formatDZD(s.balance, lang)}</div>
               </div>
             </div>
-            <div className="text-xs font-mono opacity-80 pt-2 border-t" style={{ borderColor: "var(--border-subtle)" }}>{s.phone}</div>
+            <div className="flex items-center justify-between gap-2 pt-2 border-t text-xs" style={{ borderColor: "var(--border-subtle)" }}>
+              <span className="font-mono opacity-80">{s.phone}</span>
+              {recordSupplierPayment && Number(s.balance || 0) > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPayForm({ amount: Number(s.balance), paymentMethod: "CASH", notes: "" });
+                    setPayTarget(s);
+                  }}
+                  className="px-3 py-1 rounded-xl bg-[#E4D0AE] hover:bg-[#d8c199] text-[#382B29] font-semibold transition-colors"
+                >
+                  {t("سداد دفعة", "Payer")}
+                </button>
+              )}
+            </div>
           </div>
         ))}
       </div>
+
+      {payTarget && recordSupplierPayment && (
+        <div className="fixed inset-0 z-50 bg-[#1B0F14]/65 flex items-center justify-center p-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const res = await recordSupplierPayment({
+                supplierId: payTarget.id,
+                amount: Number(payForm.amount),
+                paymentMethod: payForm.paymentMethod,
+                notes: payForm.notes || undefined,
+              });
+              if (res?.ok) setPayTarget(null);
+            }}
+            className="w-full max-w-md rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] p-6 space-y-3 text-xs shadow-2xl"
+          >
+            <h3 className="text-sm font-bold">{t(`سداد دفعة للمورد: ${payTarget.name}`, `Paiement fournisseur : ${payTarget.name}`)}</h3>
+            <div className="grid grid-cols-2 gap-3">
+              <input type="number" min={1} max={Number(payTarget.balance || 1)} value={payForm.amount} onChange={(e) => setPayForm({ ...payForm, amount: Number(e.target.value) })} className="px-3 py-2.5 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)] font-mono" />
+              <select value={payForm.paymentMethod} onChange={(e) => setPayForm({ ...payForm, paymentMethod: e.target.value })} className="px-3 py-2.5 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)]">
+                <option value="CASH">CASH</option>
+                <option value="CIB">CIB</option>
+                <option value="BARIDIMOB">BaridiMob</option>
+                <option value="BANK_TRANSFER">Virement</option>
+              </select>
+            </div>
+            <input value={payForm.notes} onChange={(e) => setPayForm({ ...payForm, notes: e.target.value })} placeholder={t("ملاحظة / مرجع التحويل", "Référence / note")} className="w-full px-3 py-2.5 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)]" />
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setPayTarget(null)} className="px-4 py-2 rounded-xl border border-[var(--v14-border)]">{t("إلغاء", "Annuler")}</button>
+              <button type="submit" className="px-4 py-2 rounded-xl bg-[#64283E] text-[#F4EEE7] font-semibold">{t("تأكيد السداد", "Valider paiement")}</button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

@@ -15,6 +15,7 @@ import {
 } from "recharts";
 import { AuthUserSession, formatDZD, Language } from "@/context/AtelierStoreContext";
 import { LucideIcon } from "@/components/icons/LucideIcons";
+import { ProductQrThumb } from "@/components/ui/ProductQrCard";
 
 interface CommercialSharedProps {
   state: any;
@@ -66,14 +67,21 @@ export function InvoicesView({
   setPreviewInvoiceId,
   printFormat,
   setPrintFormat,
+  onCancelSale,
+  onUpdateSaleNotes,
 }: CommercialSharedProps & {
   previewInvoiceId: string | null;
   setPreviewInvoiceId: (id: string | null) => void;
   printFormat: "a4" | "thermal";
   setPrintFormat: (fmt: "a4" | "thermal") => void;
+  onCancelSale?: (saleId: string) => Promise<{ ok: boolean } | void>;
+  onUpdateSaleNotes?: (saleId: string, notes: string) => Promise<{ ok: boolean } | void>;
 }) {
   const isAr = lang === "ar";
   const previewInv = state.invoices.find((i: any) => i.id === previewInvoiceId);
+  const [editNoteTarget, setEditNoteTarget] = useState<{ saleId: string; code: string } | null>(null);
+  const [noteText, setNoteText] = useState("");
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   return (
     <div className="space-y-4">
@@ -115,14 +123,45 @@ export function InvoicesView({
                       </span>
                     </td>
                     <td className="p-3.5 text-end">
-                      <button
-                        type="button"
-                        onClick={() => setPreviewInvoiceId(inv.id)}
-                        className="px-3 py-1.5 rounded-xl bg-[#E4D0AE] hover:bg-[#d8c199] text-[#382B29] inline-flex items-center gap-1.5 font-semibold transition-colors"
-                      >
-                        <LucideIcon name="Printer" size={14} />
-                        <span>{t("معاينة / PDF", "Aperçu / PDF")}</span>
-                      </button>
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewInvoiceId(inv.id)}
+                          className="px-3 py-1.5 rounded-xl bg-[#E4D0AE] hover:bg-[#d8c199] text-[#382B29] inline-flex items-center gap-1.5 font-semibold transition-colors"
+                        >
+                          <LucideIcon name="Printer" size={14} />
+                          <span>{t("معاينة", "Aperçu")}</span>
+                        </button>
+                        {onUpdateSaleNotes && inv.saleId && inv.status !== "CANCELLED" && (
+                          <button
+                            type="button"
+                            aria-label={t("تعديل ملاحظات الفاتورة", "Modifier notes")}
+                            onClick={() => {
+                              setNoteText("");
+                              setEditNoteTarget({ saleId: inv.saleId, code: inv.invoiceNumber || inv.id });
+                            }}
+                            className="p-1.5 rounded-xl border border-[var(--v14-border)] hover:bg-[var(--v14-pill-bg)] transition-colors"
+                          >
+                            <LucideIcon name="Pencil" size={14} />
+                          </button>
+                        )}
+                        {onCancelSale && inv.saleId && inv.status !== "CANCELLED" && (
+                          <button
+                            type="button"
+                            disabled={busyId === inv.saleId}
+                            aria-label={t("إلغاء البيع", "Annuler la vente")}
+                            onClick={async () => {
+                              if (!window.confirm(t(`تأكيد إلغاء الفاتورة ${inv.invoiceNumber || inv.id}؟`, `Confirmer l'annulation de ${inv.invoiceNumber || inv.id} ?`))) return;
+                              setBusyId(inv.saleId);
+                              await onCancelSale(inv.saleId);
+                              setBusyId(null);
+                            }}
+                            className="p-1.5 rounded-xl border border-[var(--v14-alert)]/35 text-[var(--v14-alert)] hover:bg-[var(--v14-alert-soft)] disabled:opacity-40 transition-colors"
+                          >
+                            <LucideIcon name="Ban" size={14} />
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );
@@ -192,11 +231,45 @@ export function InvoicesView({
                 <div className="text-[#6B5A56]">{t("المدفوع:", "Payé:")} {formatDZD(previewInv.paid, lang)}</div>
                 <div className="text-[#991B1B]">{t("المتبقي:", "Reste:")} {formatDZD(Math.max(0, previewInv.total - previewInv.paid), lang)}</div>
               </div>
-              <div className="pt-3 border-t border-[#C5B2A7]/35 text-center text-[11px] text-[#6B5A56]">
-                {isAr ? state.workshop.invoiceFooterAr : state.workshop.invoiceFooterFr}
+              <div className="pt-3 border-t border-[#C5B2A7]/35 flex items-center justify-between gap-3">
+                <div className="text-[11px] text-[#6B5A56] text-start">
+                  {isAr ? state.workshop.invoiceFooterAr : state.workshop.invoiceFooterFr}
+                </div>
+                <ProductQrThumb code={previewInv.items?.[0]?.code || previewInv.invoiceNumber || previewInv.id} size={52} />
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {editNoteTarget && onUpdateSaleNotes && (
+        <div className="fixed inset-0 z-50 bg-[#1B0F14]/65 flex items-center justify-center p-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await onUpdateSaleNotes(editNoteTarget.saleId, noteText.trim());
+              setEditNoteTarget(null);
+            }}
+            className="w-full max-w-md rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] p-6 space-y-4 text-xs shadow-2xl"
+          >
+            <h3 className="text-sm font-bold">{t(`تحديث ملاحظات ${editNoteTarget.code}`, `Notes — ${editNoteTarget.code}`)}</h3>
+            <textarea
+              required
+              rows={3}
+              value={noteText}
+              onChange={(e) => setNoteText(e.target.value)}
+              placeholder={t("أضف ملاحظة تسليم أو تعديل...", "Note de livraison ou suivi...")}
+              className="w-full px-3 py-2.5 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)]"
+            />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setEditNoteTarget(null)} className="px-4 py-2 rounded-xl border border-[var(--v14-border)]">
+                {t("إلغاء", "Annuler")}
+              </button>
+              <button type="submit" className="px-4 py-2 rounded-xl bg-[#64283E] text-[#F4EEE7] font-semibold">
+                {t("حفظ", "Enregistrer")}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>
@@ -208,11 +281,26 @@ export function PaymentsView({
   lang,
   t,
   recordInvoicePayment,
+  recordRefund,
 }: CommercialSharedProps & {
   recordInvoicePayment: (invoiceId: string, amount: number, method: string) => void;
+  recordRefund?: (payload: {
+    invoiceId: string;
+    amount: number;
+    refundMethod: string;
+    reason: string;
+    returnCondition: "RESTOCK" | "QUARANTINE_DAMAGED" | "NO_PHYSICAL_RETURN";
+  }) => Promise<{ ok: boolean } | void>;
 }) {
   const [payAmount, setPayAmount] = useState<Record<string, number>>({});
   const [methods, setMethods] = useState<Record<string, string>>({});
+  const [refundTarget, setRefundTarget] = useState<any | null>(null);
+  const [refundForm, setRefundForm] = useState({
+    amount: 0,
+    refundMethod: "CASH",
+    reason: "",
+    returnCondition: "RESTOCK" as "RESTOCK" | "QUARANTINE_DAMAGED" | "NO_PHYSICAL_RETURN",
+  });
 
   return (
     <div className="space-y-4">
@@ -244,10 +332,27 @@ export function PaymentsView({
                     {remaining === 0 ? t("مدفوعة بالكامل", "Soldée") : `${t("متبقي", "Reste")} ${formatDZD(remaining, lang)}`}
                   </span>
                 </div>
-                <div className="flex justify-between text-xs font-mono tabular-nums text-[var(--v14-ink-muted)]">
+                <div className="flex flex-wrap justify-between gap-2 text-xs font-mono tabular-nums text-[var(--v14-ink-muted)]">
                   <span>{t("الإجمالي:", "Total:")} {formatDZD(inv.total, lang)}</span>
                   <span>{t("المدفوع:", "Payé:")} {formatDZD(inv.paid, lang)}</span>
+                  {Number(inv.refunded || 0) > 0 && (
+                    <span style={{ color: "var(--v14-alert)" }}>{t("مرتجع:", "Remb.:")} {formatDZD(inv.refunded, lang)}</span>
+                  )}
                 </div>
+                {recordRefund && Number(inv.paid || 0) - Number(inv.refunded || 0) > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const netPaid = Math.max(0, Number(inv.paid || 0) - Number(inv.refunded || 0));
+                      setRefundForm({ amount: netPaid, refundMethod: "CASH", reason: "", returnCondition: "RESTOCK" });
+                      setRefundTarget(inv);
+                    }}
+                    className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--v14-alert)] hover:underline"
+                  >
+                    <LucideIcon name="Undo2" size={13} />
+                    <span>{t("تسجيل مرتجع / استرجاع مبلغ", "Enregistrer un retour / remboursement")}</span>
+                  </button>
+                )}
                 {remaining > 0 && (
                   <div className="flex flex-wrap gap-2 pt-3 border-t border-[var(--v14-border-subtle)] text-xs">
                     <input
@@ -282,6 +387,103 @@ export function PaymentsView({
           })}
         </div>
       )}
+
+      {Array.isArray(state.refunds) && state.refunds.length > 0 && (
+        <div className="rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] shadow-[var(--v14-shadow)] p-5 space-y-3 text-xs">
+          <h3 className="text-sm font-bold">{t("سجل المرتجعات والاسترجاعات", "Historique des retours")}</h3>
+          <div className="divide-y divide-[var(--v14-border-subtle)]">
+            {state.refunds.slice(0, 12).map((rf: any) => (
+              <div key={rf.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="font-semibold">{rf.reason || t("مرتجع", "Retour")}</span>
+                  <span className="ms-2 text-[var(--v14-ink-muted)] font-mono">{rf.refund_date || ""} • {rf.refund_method || ""}</span>
+                </div>
+                <span className="font-mono font-bold tabular-nums" style={{ color: "var(--v14-alert)" }}>
+                  -{formatDZD(Number(rf.amount ?? 0), lang)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {refundTarget && recordRefund && (
+        <div className="fixed inset-0 z-50 bg-[#1B0F14]/65 flex items-center justify-center p-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!refundForm.reason.trim()) return;
+              const res = await recordRefund({
+                invoiceId: refundTarget.id,
+                amount: Number(refundForm.amount),
+                refundMethod: refundForm.refundMethod,
+                reason: refundForm.reason.trim(),
+                returnCondition: refundForm.returnCondition,
+              });
+              if (res?.ok) setRefundTarget(null);
+            }}
+            className="w-full max-w-md rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] p-6 space-y-4 text-xs shadow-2xl"
+          >
+            <h3 className="text-sm font-bold">{t("تسجيل مرتجع / استرجاع", "Remboursement / Retour")} — {refundTarget.invoiceNumber || refundTarget.id}</h3>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block mb-1 font-semibold">{t("المبلغ", "Montant")}</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={Math.max(1, Number(refundTarget.paid || 0) - Number(refundTarget.refunded || 0))}
+                  value={refundForm.amount}
+                  onChange={(e) => setRefundForm({ ...refundForm, amount: Number(e.target.value) })}
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)] font-mono"
+                />
+              </div>
+              <div>
+                <label className="block mb-1 font-semibold">{t("طريقة الإرجاع", "Mode")}</label>
+                <select
+                  value={refundForm.refundMethod}
+                  onChange={(e) => setRefundForm({ ...refundForm, refundMethod: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)]"
+                >
+                  <option value="CASH">CASH</option>
+                  <option value="CIB">CIB</option>
+                  <option value="BARIDIMOB">BaridiMob</option>
+                  <option value="BANK_TRANSFER">Virement</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block mb-1 font-semibold">{t("حالة القطعة المرتجعة", "État du retour")}</label>
+              <select
+                value={refundForm.returnCondition}
+                onChange={(e) => setRefundForm({ ...refundForm, returnCondition: e.target.value as any })}
+                className="w-full px-3 py-2 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)]"
+              >
+                <option value="RESTOCK">{t("إرجاع للمخزون", "Remise en stock")}</option>
+                <option value="QUARANTINE_DAMAGED">{t("قطعة متضررة (حجر)", "Endommagé")}</option>
+                <option value="NO_PHYSICAL_RETURN">{t("استرجاع مالي فقط", "Remboursement seul")}</option>
+              </select>
+            </div>
+            <div>
+              <label className="block mb-1 font-semibold">{t("سبب المرتجع *", "Motif *")}</label>
+              <input
+                required
+                minLength={3}
+                value={refundForm.reason}
+                onChange={(e) => setRefundForm({ ...refundForm, reason: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)]"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setRefundTarget(null)} className="px-4 py-2 rounded-xl border border-[var(--v14-border)]">
+                {t("إلغاء", "Annuler")}
+              </button>
+              <button type="submit" className="px-4 py-2 rounded-xl bg-[#64283E] text-[#F4EEE7] font-semibold">
+                {t("تأكيد المرتجع", "Confirmer")}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
@@ -291,9 +493,14 @@ export function CustomersView({
   lang,
   t,
   addCustomer,
-}: CommercialSharedProps & { addCustomer: (c: any) => Promise<{ ok: boolean } | void> }) {
+  updateCustomer,
+}: CommercialSharedProps & {
+  addCustomer: (c: any) => Promise<{ ok: boolean } | void>;
+  updateCustomer?: (payload: any) => Promise<{ ok: boolean } | void>;
+}) {
   const [showAdd, setShowAdd] = useState(false);
   const [form, setForm] = useState({ name: "", city: "", phone: "", tier: "VIP Couture", measurements: "" });
+  const [editingCust, setEditingCust] = useState<any | null>(null);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -351,13 +558,62 @@ export function CustomersView({
                 <div className="font-mono font-bold text-[var(--accent)] tabular-nums">{formatDZD(c.totalSpent, lang)}</div>
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-[var(--v14-pill-bg)] text-xs text-[var(--color-text)]">
-              <strong className="text-[var(--accent)]">{t("دفتر القياسات:", "Mesures:")}</strong>{" "}
-              {c.measurements || t("غير مسجّلة بعد", "Non renseignées")}
+            <div className="p-3 rounded-xl bg-[var(--v14-pill-bg)] text-xs text-[var(--color-text)] flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <strong className="text-[var(--accent)]">{t("دفتر القياسات:", "Mesures:")}</strong>{" "}
+                {c.measurements || t("غير مسجّلة بعد", "Non renseignées")}
+              </div>
+              {updateCustomer && (
+                <button
+                  type="button"
+                  aria-label={t("تعديل بيانات الزبونة", "Modifier cliente")}
+                  onClick={() =>
+                    setEditingCust({
+                      id: c.id,
+                      fullName: c.name,
+                      phone: c.phone || "",
+                      wilaya: c.city || "",
+                      measurements: c.measurements || "",
+                    })
+                  }
+                  className="p-1.5 rounded-lg border border-[var(--v14-border)] bg-[var(--v14-card)] hover:bg-[var(--afa-champagne-soft)] shrink-0 transition-colors"
+                >
+                  <LucideIcon name="Pencil" size={13} />
+                </button>
+              )}
             </div>
           </div>
         ))}
       </div>
+
+      {editingCust && updateCustomer && (
+        <div className="fixed inset-0 z-50 bg-[#1B0F14]/65 flex items-center justify-center p-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const res = await updateCustomer({
+                id: editingCust.id,
+                fullName: editingCust.fullName,
+                phone: editingCust.phone,
+                wilaya: editingCust.wilaya,
+                measurements: editingCust.measurements ? { notes: editingCust.measurements } : {},
+              });
+              if (res?.ok) setEditingCust(null);
+            }}
+            className="w-full max-w-md rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] p-6 space-y-3 text-xs shadow-2xl"
+          >
+            <h3 className="text-sm font-bold">{t("تعديل بطاقة وقياسات الزبونة", "Modifier cliente & mesures")}</h3>
+            <input required value={editingCust.fullName} onChange={(e) => setEditingCust({ ...editingCust, fullName: e.target.value })} placeholder={t("الاسم الكامل", "Nom complet")} className="w-full px-3 py-2.5 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)]" />
+            <input required value={editingCust.phone} onChange={(e) => setEditingCust({ ...editingCust, phone: e.target.value })} placeholder={t("الهاتف", "Téléphone")} className="w-full px-3 py-2.5 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)] font-mono" />
+            <input value={editingCust.wilaya} onChange={(e) => setEditingCust({ ...editingCust, wilaya: e.target.value })} placeholder={t("الولاية", "Wilaya")} className="w-full px-3 py-2.5 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)]" />
+            <textarea rows={3} value={editingCust.measurements} onChange={(e) => setEditingCust({ ...editingCust, measurements: e.target.value })} placeholder={t("القياسات...", "Mesures...")} className="w-full px-3 py-2.5 rounded-xl border border-[var(--v14-border)] bg-[var(--color-background)]" />
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setEditingCust(null)} className="px-4 py-2 rounded-xl border border-[var(--v14-border)]">{t("إلغاء", "Annuler")}</button>
+              <button type="submit" className="px-4 py-2 rounded-xl bg-[#64283E] text-[#F4EEE7] font-semibold">{t("حفظ التعديلات", "Enregistrer")}</button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

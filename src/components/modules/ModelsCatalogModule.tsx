@@ -15,6 +15,8 @@ import { AtelierDrawer, AtelierModal } from "@/components/ui/AtelierModal";
 import { AtelierEmptyState } from "@/components/ui/AtelierEmptyState";
 import { BarcodeSvg } from "@/components/ui/BarcodeSvg";
 import { ModelImagesState, MultiAngleImageUploader } from "@/components/ui/MultiAngleImageUploader";
+import { ProductQrModal } from "@/components/ui/ProductQrCard";
+import { buildPublicProductUrl, generateQrDataUrl } from "@/lib/qr";
 
 interface ModelsCatalogProps {
   state: any;
@@ -82,6 +84,7 @@ export function ModelsCatalogView({
   // Quick inline color adder
   const [quickColorOpen, setQuickColorOpen] = useState(false);
   const [quickColor, setQuickColor] = useState({ code: "", nameAr: "", nameFr: "", hexCode: "#64283E" });
+  const [qrTarget, setQrTarget] = useState<{ code: string; barcode?: string; title: string; meta?: string; price?: string } | null>(null);
 
   const scaleNames = useMemo(() => {
     return Array.from(new Set(sizes.map((s) => s.scaleName)));
@@ -383,6 +386,8 @@ export function ModelsCatalogView({
                   <img
                     src={mod.coverImageUrl || mod.image || "/assets/abaya_black.webp"}
                     alt={isAr ? mod.nameAr : mod.nameFr}
+                    loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                   />
                   <span className="absolute top-3 start-3 px-2.5 py-1 rounded-full text-[11px] font-mono bg-[#64283E]/90 text-[#E4D0AE]">
@@ -395,6 +400,22 @@ export function ModelsCatalogView({
                         {angleCount}/5
                       </span>
                     )}
+                    <button
+                      type="button"
+                      aria-label={t("رمز QR للموديل", "Code QR du modèle")}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setQrTarget({
+                          code: mod.code,
+                          title: isAr ? mod.nameAr : mod.nameFr,
+                          meta: getCategoryLabel(mod.category),
+                          price: formatDZD(mod.retailPrice, lang),
+                        });
+                      }}
+                      className="w-7 h-7 rounded-full bg-[#FFFDFB]/95 text-[#64283E] border border-[#B18B56]/40 flex items-center justify-center shadow-sm hover:scale-105 transition-transform"
+                    >
+                      <LucideIcon name="QrCode" size={14} />
+                    </button>
                     {mod.status === "ARCHIVED" && (
                       <span className="px-2 py-0.5 rounded-full text-[10px] bg-red-600/90 text-white">
                         {t("مؤرشف", "Archivé")}
@@ -960,6 +981,8 @@ export function ModelsCatalogView({
                 <img
                   src={gallerySlides[activeGalleryIdx]?.url || detailModel.coverImageUrl || detailModel.image || "/assets/abaya_black.webp"}
                   alt={gallerySlides[activeGalleryIdx]?.label || detailModel.nameFr}
+                  loading="lazy"
+                  decoding="async"
                   className="w-full h-full object-cover"
                 />
               </div>
@@ -1038,20 +1061,25 @@ export function ModelsCatalogView({
                 {detailVariants.length > 0 && (
                   <button
                     type="button"
-                    onClick={() =>
-                      openPrintableBarcodeLabels({
-                        houseName: state.workshop.nameAr || state.workshop.name,
-                        widthMm: state.workshop.barcodeWidthMm || 50,
-                        heightMm: state.workshop.barcodeHeightMm || 30,
-                        labels: detailVariants.map((v: any) => ({
+                    onClick={async () => {
+                      const labels = await Promise.all(
+                        detailVariants.map(async (v: any) => ({
                           title: isAr ? v.nameAr : v.nameFr,
                           sku: v.code,
                           barcode: v.barcode || v.code,
                           meta: `${v.color} / ${v.size}`,
                           price: formatDZD(v.price, lang),
-                        })),
-                      })
-                    }
+                          qrDataUrl: await generateQrDataUrl(buildPublicProductUrl(v.code), { size: 180, margin: 1 }),
+                        }))
+                      );
+                      await openPrintableBarcodeLabels({
+                        houseName: state.workshop.nameAr || state.workshop.name,
+                        widthMm: state.workshop.barcodeWidthMm || 50,
+                        heightMm: state.workshop.barcodeHeightMm || 35,
+                        includeQr: true,
+                        labels,
+                      });
+                    }}
                     className="px-3 py-1.5 rounded-xl border font-semibold flex items-center gap-1.5"
                     style={{ borderColor: "var(--border)" }}
                   >
@@ -1088,6 +1116,23 @@ export function ModelsCatalogView({
                         <div className="hidden sm:block text-[var(--color-text)]">
                           <BarcodeSvg value={v.barcode || v.code} height={22} className="w-24" />
                         </div>
+                        <button
+                          type="button"
+                          aria-label={`QR ${v.code}`}
+                          onClick={() =>
+                            setQrTarget({
+                              code: v.code,
+                              barcode: v.barcode || v.code,
+                              title: isAr ? v.nameAr : v.nameFr,
+                              meta: `${v.color} • ${v.size}`,
+                              price: formatDZD(v.price, lang),
+                            })
+                          }
+                          className="w-8 h-8 rounded-lg border flex items-center justify-center hover:bg-[var(--afa-champagne-soft)] transition-colors"
+                          style={{ borderColor: "var(--border)" }}
+                        >
+                          <LucideIcon name="QrCode" size={14} />
+                        </button>
                         <span
                           className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-bold ${
                             v.stock <= (v.reorderLevel ?? 2)
@@ -1135,6 +1180,21 @@ export function ModelsCatalogView({
               )}
               <button
                 type="button"
+                onClick={() =>
+                  setQrTarget({
+                    code: detailModel.code,
+                    title: isAr ? detailModel.nameAr : detailModel.nameFr,
+                    meta: getCategoryLabel(detailModel.category),
+                    price: formatDZD(detailModel.retailPrice, lang),
+                  })
+                }
+                className="min-h-[40px] px-4 rounded-xl bg-[#E4D0AE] hover:bg-[#d8c199] text-[#382B29] font-semibold flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <LucideIcon name="QrCode" size={14} />
+                <span>{t("رمز QR", "Code QR")}</span>
+              </button>
+              <button
+                type="button"
                 onClick={async () => {
                   const res = await archiveModel(detailModel.id);
                   if (res?.ok) setDetailModelId(null);
@@ -1148,6 +1208,21 @@ export function ModelsCatalogView({
           </div>
         )}
       </AtelierDrawer>
+      {qrTarget && (
+        <ProductQrModal
+          open={Boolean(qrTarget)}
+          onClose={() => setQrTarget(null)}
+          code={qrTarget.code}
+          barcode={qrTarget.barcode}
+          title={qrTarget.title}
+          meta={qrTarget.meta}
+          price={qrTarget.price}
+          houseName={state.workshop.nameAr || state.workshop.name || "AFAF EL ASLI"}
+          widthMm={state.workshop.barcodeWidthMm || 50}
+          heightMm={state.workshop.barcodeHeightMm || 35}
+          isAr={isAr}
+        />
+      )}
     </div>
   );
 }

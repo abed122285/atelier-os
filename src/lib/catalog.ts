@@ -267,44 +267,71 @@ export function computeBarcodeSvgMarkup(code: string, width = 180, height = 42):
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${viewW} 32" width="${width}" height="${height}" preserveAspectRatio="none">${rects}</svg>`;
 }
 
-export function openPrintableBarcodeLabels(params: {
+export async function openPrintableBarcodeLabels(params: {
   houseName: string;
   widthMm: number;
   heightMm: number;
-  labels: Array<{ title: string; sku: string; barcode: string; meta: string; price?: string }>;
+  includeQr?: boolean;
+  logoUrl?: string;
+  labels: Array<{
+    title: string;
+    sku: string;
+    barcode: string;
+    meta: string;
+    price?: string;
+    qrDataUrl?: string;
+  }>;
 }) {
   if (typeof window === "undefined" || params.labels.length === 0) return;
-  const w = Math.max(30, Math.min(120, Math.round(params.widthMm || 50)));
-  const h = Math.max(20, Math.min(100, Math.round(params.heightMm || 30)));
+  const w = Math.max(34, Math.min(120, Math.round(params.widthMm || 50)));
+  const h = Math.max(24, Math.min(100, Math.round(params.heightMm || 35)));
+  const logoSrc = params.logoUrl || `${window.location.origin}/assets/logo_af_crest.webp`;
   const cards = params.labels
-    .map(
-      (lbl) => `
+    .map((lbl) => {
+      const safeQr =
+        lbl.qrDataUrl && lbl.qrDataUrl.startsWith("data:image/")
+          ? `<img class="qr" src="${escapeHtml(lbl.qrDataUrl)}" alt="QR" />`
+          : "";
+      return `
       <div class="label">
-        <div class="house">${escapeHtml(params.houseName)}</div>
+        <div class="brand-bar">
+          ${safeQr ? `<img class="crest" src="${escapeHtml(logoSrc)}" alt="AF" />` : ""}
+          <span class="house">${escapeHtml(params.houseName)}</span>
+        </div>
         <div class="title">${escapeHtml(lbl.title)}</div>
         <div class="meta">${escapeHtml(lbl.meta)}</div>
-        <div class="bars">${computeBarcodeSvgMarkup(lbl.barcode || lbl.sku, 160, 34)}</div>
-        <div class="code">${escapeHtml(lbl.barcode || lbl.sku)}</div>
+        <div class="visual">
+          ${safeQr}
+          <div class="bar-col">
+            <div class="bars">${computeBarcodeSvgMarkup(lbl.barcode || lbl.sku, safeQr ? 115 : 160, safeQr ? 26 : 34)}</div>
+            <div class="code">${escapeHtml(lbl.barcode || lbl.sku)}</div>
+          </div>
+        </div>
         <div class="foot"><span>${escapeHtml(lbl.sku)}</span>${lbl.price ? `<strong>${escapeHtml(lbl.price)}</strong>` : ""}</div>
-      </div>`
-    )
+      </div>`;
+    })
     .join("");
 
-  const html = `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>Barcode Labels</title>
+  const html = `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>Atelier Wine Tags</title>
   <style>
     @page { margin: 4mm; }
-    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; color: #141210; }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; color: #382B29; }
     .grid { display: flex; flex-wrap: wrap; gap: 4mm; }
-    .label { width: ${w}mm; min-height: ${h}mm; border: 1px dashed #999; padding: 2mm 2.5mm; box-sizing: border-box; page-break-inside: avoid; display: flex; flex-direction: column; justify-content: space-between; text-align: center; }
-    .house { font-size: 7px; letter-spacing: 0.08em; text-transform: uppercase; color: #666; }
-    .title { font-size: 9px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .meta { font-size: 7.5px; color: #444; }
-    .bars { display: flex; justify-content: center; margin: 1mm 0; }
-    .code { font-family: monospace; font-size: 7.5px; letter-spacing: 0.06em; }
-    .foot { display: flex; justify-content: space-between; font-size: 8px; font-family: monospace; border-top: 1px solid #ddd; padding-top: 1mm; margin-top: 1mm; }
-  </style></head><body><div class="grid">${cards}</div><script>window.onload=()=>window.print();</script></body></html>`;
+    .label { width: ${w}mm; min-height: ${h}mm; border: 1px dashed #C5B2A7; padding: 2mm 2.5mm; box-sizing: border-box; page-break-inside: avoid; display: flex; flex-direction: column; justify-content: space-between; text-align: center; background: #FFFDFB; }
+    .brand-bar { display: flex; align-items: center; justify-content: center; gap: 1.5mm; border-bottom: 0.4mm solid #B18B56; padding-bottom: 0.8mm; margin-bottom: 0.8mm; }
+    .crest { width: 4.5mm; height: 4.5mm; object-fit: contain; background: #64283E; border-radius: 1mm; padding: 0.4mm; }
+    .house { font-size: 6.5px; letter-spacing: 0.08em; font-weight: 700; color: #64283E; }
+    .title { font-size: 8.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .meta { font-size: 7px; color: #6B5A56; }
+    .visual { display: flex; align-items: center; justify-content: center; gap: 1.5mm; margin: 1mm 0; }
+    .qr { width: 14mm; height: 14mm; object-fit: contain; flex-shrink: 0; }
+    .bar-col { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+    .bars { display: flex; justify-content: center; }
+    .code { font-family: monospace; font-size: 6.5px; letter-spacing: 0.05em; }
+    .foot { display: flex; justify-content: space-between; font-size: 7.5px; font-family: monospace; border-top: 0.3mm solid #C5B2A7; padding-top: 0.8mm; margin-top: 0.8mm; color: #64283E; }
+  </style></head><body><div class="grid">${cards}</div><script>window.onload=()=>setTimeout(()=>window.print(),150);</script></body></html>`;
 
-  const win = window.open("", "_blank", "noopener,noreferrer,width=720,height=600");
+  const win = window.open("", "_blank", "noopener,noreferrer,width=780,height=640");
   if (!win) return;
   win.document.open();
   win.document.write(html);
@@ -322,6 +349,7 @@ export function openPrintableWorkOrder(params: {
   artisan: string;
   stage: string;
   dueDate: string;
+  qrDataUrl?: string;
   bomLines: Array<{ name: string; qty: string; note?: string }>;
   notes?: string;
 }) {
@@ -331,22 +359,29 @@ export function openPrintableWorkOrder(params: {
       (b) => `<tr><td>${escapeHtml(b.name)}</td><td style="font-family:monospace">${escapeHtml(b.qty)}</td><td>${escapeHtml(b.note || "-")}</td></tr>`
     )
     .join("");
+  const safeQr =
+    params.qrDataUrl && params.qrDataUrl.startsWith("data:image/")
+      ? `<img src="${escapeHtml(params.qrDataUrl)}" style="width:68px;height:68px;border:1px solid #C5B2A7;border-radius:8px;padding:3px" alt="QR" />`
+      : "";
   const html = `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${escapeHtml(params.orderCode)}</title>
   <style>
-    body { font-family: system-ui, -apple-system, sans-serif; padding: 18px; color: #141210; }
-    .head { display: flex; justify-content: space-between; border-bottom: 2px solid #A67C37; padding-bottom: 10px; margin-bottom: 16px; }
-    h1 { margin: 0; font-size: 18px; }
+    body { font-family: system-ui, -apple-system, sans-serif; padding: 20px; color: #382B29; background: #FFFDFB; }
+    .head { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #64283E; padding-bottom: 12px; margin-bottom: 16px; gap: 12px; }
+    h1 { margin: 0; font-size: 18px; color: #64283E; }
     .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; font-size: 12px; }
-    .box { border: 1px solid #ddd; border-radius: 6px; padding: 8px; }
+    .box { border: 1px solid #C5B2A7; border-radius: 8px; padding: 8px; background: #F4EEE7; }
     table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 10px; }
-    th, td { border: 1px solid #ddd; padding: 7px; text-align: right; }
-    th { background: #FAF7F2; }
+    th, td { border: 1px solid #C5B2A7; padding: 7px; text-align: right; }
+    th { background: #64283E; color: #F4EEE7; }
     .sig { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 32px; font-size: 11px; }
-    .sig div { border-top: 1px solid #333; padding-top: 6px; text-align: center; }
+    .sig div { border-top: 1px solid #64283E; padding-top: 6px; text-align: center; }
   </style></head><body>
     <div class="head">
       <div><h1>${escapeHtml(params.houseName)}</h1><div>بطاقة أمر إنتاج — Fiche d'Ordre de Production</div></div>
-      <div style="text-align:left;font-family:monospace"><strong>${escapeHtml(params.orderCode)}</strong><div>${escapeHtml(params.dueDate)}</div></div>
+      <div style="display:flex;align-items:center;gap:12px">
+        ${safeQr}
+        <div style="text-align:left;font-family:monospace"><strong>${escapeHtml(params.orderCode)}</strong><div>${escapeHtml(params.dueDate)}</div></div>
+      </div>
     </div>
     <div class="grid">
       <div class="box"><strong>الموديل:</strong> ${escapeHtml(params.modelName)} (${escapeHtml(params.modelCode)})</div>
@@ -359,7 +394,7 @@ export function openPrintableWorkOrder(params: {
     <table><thead><tr><th>المادة الأولية / المادة</th><th>الكمية المطلوبة</th><th>ملاحظة</th></tr></thead><tbody>${rows || '<tr><td colspan="3">—</td></tr>'}</tbody></table>
     ${params.notes ? `<p style="font-size:12px;margin-top:12px"><strong>ملاحظات:</strong> ${escapeHtml(params.notes)}</p>` : ""}
     <div class="sig"><div>القص والتفصيل</div><div>الخياطة والتطريز</div><div>مراقبة الجودة (QC)</div></div>
-    <script>window.onload=()=>window.print();</script>
+    <script>window.onload=()=>setTimeout(()=>window.print(),150);</script>
   </body></html>`;
   const win = window.open("", "_blank", "noopener,noreferrer,width=820,height=640");
   if (!win) return;

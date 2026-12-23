@@ -32,6 +32,7 @@ import {
 import type { ProductionStage } from "@/lib/catalog";
 import { LucideIcon } from "@/components/icons/LucideIcons";
 import { CountUp } from "@/components/react-bits/CountUp";
+import { Icon3DMedallion } from "@/components/ui/Icon3DMedallion";
 
 type PeriodKey = "TODAY" | "7D" | "30D" | "90D" | "ALL";
 type ChartMetricMode = "revenue" | "cashflow";
@@ -532,7 +533,7 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
             variants={kpiItem}
             whileHover={{ y: -2 }}
             transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
-            className="rounded-2xl border p-5 flex flex-col justify-between gap-3"
+            className="group rounded-2xl border p-5 flex flex-col justify-between gap-3"
             style={{
               backgroundColor: "var(--v14-card)",
               borderColor: "var(--v14-border)",
@@ -543,12 +544,7 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
               <span className="text-xs font-medium" style={{ color: "var(--v14-ink-muted)" }}>
                 {t("إجمالي المبيعات", "Revenu total")}
               </span>
-              <div
-                className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
-                style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent)" }}
-              >
-                <LucideIcon name="ChartNoAxesCombined" size={16} />
-              </div>
+              <Icon3DMedallion icon="ChartNoAxesCombined" tone="bordeaux" size={44} />
             </div>
 
             <div className="flex items-end justify-between gap-3">
@@ -605,7 +601,7 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
             variants={kpiItem}
             whileHover={{ y: -2 }}
             transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
-            className="rounded-2xl border p-5 flex flex-col justify-between gap-3"
+            className="group rounded-2xl border p-5 flex flex-col justify-between gap-3"
             style={{
               backgroundColor: "var(--v14-card)",
               borderColor: "var(--v14-border)",
@@ -616,15 +612,11 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
               <span className="text-xs font-medium" style={{ color: "var(--v14-ink-muted)" }}>
                 {t("صافي التدفق النقدي", "Trésorerie nette")}
               </span>
-              <div
-                className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
-                style={{
-                  backgroundColor: periodData.netCashFlow >= 0 ? "var(--v14-positive-soft)" : "var(--v14-alert-soft)",
-                  color: periodData.netCashFlow >= 0 ? "var(--v14-positive)" : "var(--v14-alert)",
-                }}
-              >
-                <LucideIcon name="Wallet" size={16} />
-              </div>
+              <Icon3DMedallion
+                icon="Wallet"
+                tone={periodData.netCashFlow >= 0 ? "positive" : "alert"}
+                size={44}
+              />
             </div>
             <div className="space-y-1.5">
               <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums tracking-tight truncate">
@@ -665,7 +657,7 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
                 onNavigate("inventory");
               }
             }}
-            className="rounded-2xl border p-5 flex flex-col justify-between gap-3 text-start cursor-pointer"
+            className="group rounded-2xl border p-5 flex flex-col justify-between gap-3 text-start cursor-pointer"
             style={{
               backgroundColor: "var(--v14-card)",
               borderColor: "var(--v14-border)",
@@ -676,12 +668,7 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
               <span className="text-xs font-medium" style={{ color: "var(--v14-ink-muted)" }}>
                 {t("قيمة المخزون", "Valeur du stock")}
               </span>
-              <div
-                className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
-                style={{ backgroundColor: "var(--v14-pill-bg)", color: "var(--v14-ink)" }}
-              >
-                <LucideIcon name="Boxes" size={16} />
-              </div>
+              <Icon3DMedallion icon="Boxes" tone="champagne" size={44} />
             </div>
             <div className="space-y-1.5">
               <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums tracking-tight truncate">
@@ -717,7 +704,7 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
                 onNavigate("production");
               }
             }}
-            className="rounded-2xl border p-5 flex flex-col justify-between gap-3 text-start cursor-pointer"
+            className="group rounded-2xl border p-5 flex flex-col justify-between gap-3 text-start cursor-pointer"
             style={{
               backgroundColor: "var(--v14-card)",
               borderColor: "var(--v14-border)",
@@ -728,12 +715,7 @@ export function DashboardV14({ onNavigate, onViewInvoice }: DashboardV14Props) {
               <span className="text-xs font-medium" style={{ color: "var(--v14-ink-muted)" }}>
                 {t("أوامر الإنتاج النشطة", "Ordres actifs")}
               </span>
-              <div
-                className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
-                style={{ backgroundColor: "var(--v14-warning-soft)", color: "var(--warning)" }}
-              >
-                <LucideIcon name="Factory" size={16} />
-              </div>
+              <Icon3DMedallion icon="Factory" tone="warning" size={44} />
             </div>
             <div className="space-y-2">
               <div className="flex items-baseline justify-between gap-2">

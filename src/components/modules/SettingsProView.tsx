@@ -13,8 +13,10 @@ import {
 import { LucideIcon, LucideIconName } from "@/components/icons/LucideIcons";
 import { SingleLogoUploader } from "@/components/ui/MultiAngleImageUploader";
 import { BarcodeSvg } from "@/components/ui/BarcodeSvg";
+import { ProductQrThumb } from "@/components/ui/ProductQrCard";
+import { buildPublicProductUrl, generateQrDataUrl } from "@/lib/qr";
 
-type SettingsTab = "identity" | "colors" | "sizes" | "categories" | "stages" | "invoices";
+type SettingsTab = "identity" | "colors" | "sizes" | "categories" | "stages" | "invoices" | "audit";
 
 interface SettingsProProps {
   state: any;
@@ -45,6 +47,7 @@ const TABS: Array<{ key: SettingsTab; icon: LucideIconName; ar: string; fr: stri
   { key: "categories", icon: "Layers", ar: "الفئات والوحدات", fr: "Catégories & Unités" },
   { key: "stages", icon: "Factory", ar: "مراحل الإنتاج", fr: "Étapes Production" },
   { key: "invoices", icon: "Printer", ar: "الفواتير والباركود", fr: "Factures & Étiquettes" },
+  { key: "audit", icon: "History", ar: "سجل التدقيق", fr: "Journal d'audit" },
 ];
 
 export function SettingsProView({
@@ -787,7 +790,8 @@ export function SettingsProView({
                 </span>
               </div>
               <div className="flex justify-center py-2">
-                <div className="w-56 border border-dashed border-[#B18B56]/70 rounded-xl p-3 bg-[#FFFDFB] text-[#382B29] text-center space-y-1">
+                <div className="w-60 border border-dashed border-[#B18B56]/70 rounded-xl p-3 bg-[#FFFDFB] text-[#382B29] text-center space-y-1.5">
+                  <div className="flex justify-center"><ProductQrThumb code="ABY-001-BLK-M" size={46} /></div>
                   <div className="text-[9px] uppercase tracking-widest text-[#666]">{identity.workshopNameFr}</div>
                   <div className="text-xs font-bold">{t("عباية ملكية كوتور", "Abaya Royale Couture")}</div>
                   <div className="text-[10px] text-[#444]">{t("أسود ملكي / M", "Noir Royal / M")}</div>
@@ -803,11 +807,13 @@ export function SettingsProView({
               </div>
               <button
                 type="button"
-                onClick={() =>
-                  openPrintableBarcodeLabels({
+                onClick={async () => {
+                  const qrDataUrl = await generateQrDataUrl(buildPublicProductUrl("ABY-001-BLK-M"), { size: 180, margin: 1 });
+                  await openPrintableBarcodeLabels({
                     houseName: isAr ? identity.workshopNameAr : identity.workshopNameFr,
                     widthMm: Number(identity.barcodeWidthMm) || 50,
-                    heightMm: Number(identity.barcodeHeightMm) || 30,
+                    heightMm: Math.max(35, Number(identity.barcodeHeightMm) || 35),
+                    includeQr: true,
                     labels: [
                       {
                         title: isAr ? "عباية ملكية كوتور" : "Abaya Royale Couture",
@@ -815,10 +821,11 @@ export function SettingsProView({
                         barcode: "2001234567893",
                         meta: isAr ? "أسود ملكي / M" : "Noir Royal / M",
                         price: formatDZD(55000, lang),
+                        qrDataUrl,
                       },
                     ],
-                  })
-                }
+                  });
+                }}
                 className="w-full min-h-[38px] rounded-xl border font-semibold flex items-center justify-center gap-1.5"
                 style={{ borderColor: "var(--border)" }}
               >
@@ -827,6 +834,55 @@ export function SettingsProView({
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {tab === "audit" && (
+        <div className="rounded-2xl border border-[var(--v14-border)] bg-[var(--v14-card)] shadow-[var(--v14-shadow)] p-5 space-y-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold">{t("سجل التدقيق الأمني والتشغيلي", "Journal d'audit sécurité & opérations")}</h3>
+              <p className="text-[11px] text-[var(--v14-ink-muted)]">
+                {t("آخر 100 عملية مسجّلة في الدار مع الفاعل والوقت.", "100 dernières opérations tracées avec acteur et horodatage.")}
+              </p>
+            </div>
+            <span className="px-2.5 py-1 rounded-full bg-[#E4D0AE] text-[#382B29] font-mono text-[11px] font-semibold">
+              {(state.auditLogs || []).length} {t("عملية", "entrées")}
+            </span>
+          </div>
+          {(state.auditLogs || []).length === 0 ? (
+            <div className="py-10 text-center text-[var(--v14-ink-muted)]">
+              {t("لا توجد عمليات مسجلة بعد.", "Aucune entrée d'audit disponible.")}
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="border-b border-[var(--v14-border)] text-[var(--v14-ink-muted)]">
+                  <tr>
+                    <th className="p-2.5 text-start">{t("الوقت", "Date")}</th>
+                    <th className="p-2.5 text-start">{t("المستخدم", "Acteur")}</th>
+                    <th className="p-2.5 text-start">{t("الإجراء", "Action")}</th>
+                    <th className="p-2.5 text-start">{t("الملخص", "Résumé")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(state.auditLogs || []).map((log: any) => (
+                    <tr key={log.id} className="border-t border-[var(--v14-border-subtle)]">
+                      <td className="p-2.5 font-mono text-[11px] whitespace-nowrap text-[var(--v14-ink-muted)] tabular-nums">
+                        {String(log.created_at || "").slice(0, 16).replace("T", " ")}
+                      </td>
+                      <td className="p-2.5 whitespace-nowrap">
+                        <span className="font-semibold">{log.actor_username}</span>
+                        <span className="ms-1.5 text-[10px] font-mono text-[var(--v14-ink-muted)]">{log.actor_role}</span>
+                      </td>
+                      <td className="p-2.5 font-mono text-[11px] text-[var(--accent)] whitespace-nowrap">{log.action_code}</td>
+                      <td className="p-2.5">{isAr ? log.summary_ar : log.summary_fr}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
     </div>

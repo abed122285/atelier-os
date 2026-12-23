@@ -158,6 +158,7 @@ export interface CustomerItem {
 
 export interface InvoiceItemRecord {
   id: string;
+  saleId?: string;
   invoiceNumber?: string;
   customerId: string;
   date: string;
@@ -165,6 +166,7 @@ export interface InvoiceItemRecord {
   discount: number;
   total: number;
   paid: number;
+  refunded?: number;
   method: string;
   status: string;
   items: Array<{
@@ -274,6 +276,8 @@ const EMPTY_STATE = {
   finishedProducts: [] as FinishedProductItem[],
   customers: [] as CustomerItem[],
   invoices: [] as InvoiceItemRecord[],
+  refunds: [] as any[],
+  auditLogs: [] as any[],
   expenses: [] as ExpenseItem[],
 };
 
@@ -575,8 +579,13 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
               }))
             : [],
           invoices: Array.isArray(d.invoices)
-            ? d.invoices.map((inv: any) => ({
+            ? d.invoices.map((inv: any) => {
+                const payMatch = Array.isArray(d.payments)
+                  ? d.payments.find((pay: any) => pay.invoice_id === inv.id)
+                  : undefined;
+                return {
                 id: inv.id,
+                saleId: inv.sale_id || "",
                 invoiceNumber: inv.invoice_number,
                 customerId: inv.customer_id || "",
                 date: inv.issue_date || getAlgiersDateIso(),
@@ -584,7 +593,8 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
                 discount: Number(inv.discount_amount ?? 0),
                 total: Number(inv.total_amount ?? 0),
                 paid: Number(inv.paid_amount ?? 0),
-                method: "",
+                refunded: Number(inv.refunded_amount ?? 0),
+                method: payMatch?.payment_method || "CASH",
                 status: inv.payment_status || "UNPAID",
                 items: Array.isArray(inv.invoice_items)
                   ? inv.invoice_items.map((it: any) => ({
@@ -598,8 +608,11 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
                       unitPrice: Number(it.unit_price ?? 0),
                     }))
                   : [],
-              }))
+                };
+              })
             : [],
+          refunds: Array.isArray(d.refunds) ? d.refunds : [],
+          auditLogs: Array.isArray(d.auditLogs) ? d.auditLogs : [],
           expenses: Array.isArray(d.expenses)
             ? d.expenses.map((ex: any) => ({
                 id: ex.id,
@@ -939,6 +952,55 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
       idempotencyKey: makeIdempotencyKey("exp"),
     });
 
+  const recordRefund = async (payload: {
+    invoiceId: string;
+    amount: number;
+    refundMethod: string;
+    reason: string;
+    returnCondition?: "RESTOCK" | "QUARANTINE_DAMAGED" | "NO_PHYSICAL_RETURN";
+  }) =>
+    dispatchMutation("RECORD_REFUND", {
+      invoiceId: payload.invoiceId,
+      amount: Number(payload.amount) || 0,
+      refundMethod: payload.refundMethod || "CASH",
+      reason: payload.reason,
+      returnCondition: payload.returnCondition || "RESTOCK",
+      refundDate: getAlgiersDateIso(),
+      idempotencyKey: makeIdempotencyKey("ref"),
+    });
+
+  const cancelSale = async (saleId: string) =>
+    dispatchMutation("CANCEL_SALE", { id: saleId });
+
+  const updateSaleNotes = async (saleId: string, notes: string) =>
+    dispatchMutation("UPDATE_SALE", { id: saleId, notes });
+
+  const recordSupplierPayment = async (payload: {
+    supplierId: string;
+    amount: number;
+    paymentMethod: string;
+    purchaseId?: string;
+    notes?: string;
+  }) =>
+    dispatchMutation("RECORD_SUPPLIER_PAYMENT", {
+      supplierId: payload.supplierId,
+      amount: Number(payload.amount) || 0,
+      paymentMethod: payload.paymentMethod || "CASH",
+      purchaseId: payload.purchaseId || undefined,
+      notes: payload.notes || undefined,
+      idempotencyKey: makeIdempotencyKey("spay"),
+    });
+
+  const updateCustomer = async (payload: {
+    id: string;
+    fullName?: string;
+    phone?: string;
+    wilaya?: string;
+    address?: string;
+    measurements?: Record<string, any>;
+    notes?: string;
+  }) => dispatchMutation("UPDATE_CUSTOMER", payload);
+
   const updateWorkshopSettings = async (patch: Record<string, any>) =>
     dispatchMutation("UPDATE_WORKSHOP_SETTINGS", patch);
 
@@ -1017,6 +1079,11 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
         updateModel,
         archiveModel,
         addCustomer,
+        updateCustomer,
+        recordRefund,
+        cancelSale,
+        updateSaleNotes,
+        recordSupplierPayment,
         updateWorkshopSettings,
         upsertColor,
         deleteColor,
