@@ -245,6 +245,85 @@ html[lang="fr"] body {
   }
 }
 
+/* Dashboard V15 — Apple Fluid Interface Surface & Motion Tokens */
+:root {
+  --afa-v15-canvas: #faf9f7;
+  --afa-v15-card: #ffffff;
+  --afa-v15-border: #eceae6;
+  --afa-v15-wine: #4a1525;
+  --afa-v15-wine-hover: #3a101d;
+  --afa-v15-gold: #c5a059;
+  --afa-v15-sticky-bg: rgba(255, 255, 255, 0.72);
+  --afa-v15-sticky-top-edge: rgba(255, 255, 255, 0.65);
+  --afa-v15-sticky-bottom-edge: rgba(236, 234, 230, 0.92);
+  --afa-v15-card-shadow: 0 1px 2px rgba(26, 26, 26, 0.04), 0 6px 20px -14px rgba(26, 26, 26, 0.09);
+}
+
+.dark {
+  --afa-v15-canvas: #141216;
+  --afa-v15-card: #1d1820;
+  --afa-v15-border: rgba(255, 255, 255, 0.09);
+  --afa-v15-wine: #7b324c;
+  --afa-v15-wine-hover: #8f3c59;
+  --afa-v15-gold: #d8b878;
+  --afa-v15-sticky-bg: rgba(20, 20, 24, 0.72);
+  --afa-v15-sticky-top-edge: rgba(255, 255, 255, 0.14);
+  --afa-v15-sticky-bottom-edge: rgba(255, 255, 255, 0.09);
+  --afa-v15-card-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+.afa-v15-surface {
+  background-color: var(--afa-v15-card);
+  border: 1px solid var(--afa-v15-border);
+  box-shadow: var(--afa-v15-card-shadow);
+}
+
+.afa-sticky-translucent {
+  background: var(--afa-v15-sticky-bg);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border-top: 1px solid var(--afa-v15-sticky-top-edge);
+  border-bottom: 1px solid var(--afa-v15-sticky-bottom-edge);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .afa-sticky-translucent {
+    background: var(--afa-v15-card) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
+.afa-fluid-press {
+  transition: transform 100ms ease-out;
+  will-change: transform;
+}
+
+.afa-fluid-press:active {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .afa-fluid-press,
+  .afa-fluid-press:active {
+    transition: none;
+    transform: none;
+  }
+}
+
+html[lang="ar"] h1,
+html[lang="ar"] h2,
+html[lang="ar"] h3,
+html[lang="ar"] h4,
+.afa-ar-heading {
+  letter-spacing: 0;
+}
+
+.afa-num-kpi {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
 /* Official A4 Invoice Print Isolation */
 @page {
   size: A4 portrait;

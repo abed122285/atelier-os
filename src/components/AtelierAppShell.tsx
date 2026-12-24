@@ -145,6 +145,7 @@ export default function AtelierAppShell() {
   const [scanFeedback, setScanFeedback] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [productionPreset, setProductionPreset] = useState<{ modelId: string; color?: string; size?: string } | null>(null);
+  const [productionStageFilter, setProductionStageFilter] = useState<string | null>(null);
 
   const [posCart, setPosCart] = useState<
     Array<{
@@ -662,6 +663,15 @@ export default function AtelierAppShell() {
                 setPreviewInvoiceId(id);
                 setActiveTab("invoices");
               }}
+              onOpenScanner={() => setScannerOpen(true)}
+              onLaunchProduction={(modelId, color, size) => {
+                setProductionPreset({ modelId, color, size });
+                setActiveTab("production");
+              }}
+              onFilterProductionStage={(stageCode) => {
+                setProductionStageFilter(stageCode);
+                setActiveTab("production");
+              }}
             />
           )}
 
@@ -727,6 +737,8 @@ export default function AtelierAppShell() {
               completeProductionOrder={completeProductionOrder}
               initialPreset={productionPreset}
               onClearPreset={() => setProductionPreset(null)}
+              initialStageFilter={productionStageFilter}
+              onClearStageFilter={() => setProductionStageFilter(null)}
             />
           )}
 

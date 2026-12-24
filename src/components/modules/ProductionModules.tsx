@@ -27,6 +27,8 @@ export function ProductionView({
   completeProductionOrder,
   initialPreset,
   onClearPreset,
+  initialStageFilter,
+  onClearStageFilter,
 }: ProductionSharedProps & {
   createProductionOrder: (payload: any) => Promise<{ ok: boolean } | void>;
   assignProductionOrder: (orderId: string, artisan: string) => Promise<{ ok: boolean } | void>;
@@ -46,6 +48,8 @@ export function ProductionView({
   }) => Promise<{ ok: boolean } | void>;
   initialPreset?: { modelId: string; color?: string; size?: string } | null;
   onClearPreset?: () => void;
+  initialStageFilter?: string | null;
+  onClearStageFilter?: () => void;
 }) {
   const isAr = lang === "ar";
   const stages: ProductionStage[] = useMemo(
@@ -64,6 +68,7 @@ export function ProductionView({
   const [artisan, setArtisan] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ACTIVE" | "COMPLETED" | "ALL">("ACTIVE");
+  const [stageFilter, setStageFilter] = useState<string | null>(null);
 
   const [assignModal, setAssignModal] = useState<ProductionOrderItem | null>(null);
   const [assignName, setAssignName] = useState("");
@@ -87,6 +92,14 @@ export function ProductionView({
       onClearPreset?.();
     }
   }, [initialPreset, onClearPreset]);
+
+  useEffect(() => {
+    if (initialStageFilter) {
+      setStageFilter(initialStageFilter);
+      setStatusFilter("ACTIVE");
+      onClearStageFilter?.();
+    }
+  }, [initialStageFilter, onClearStageFilter]);
 
   useEffect(() => {
     if (!modelId && state.models[0]?.id) {
@@ -189,6 +202,26 @@ export function ProductionView({
               {k === "ACTIVE" ? t("جارية", "En cours") : k === "COMPLETED" ? t("مكتملة", "Terminés") : t("الكل", "Tous")}
             </button>
           ))}
+          {stageFilter && (
+            <button
+              type="button"
+              onClick={() => setStageFilter(null)}
+              className="px-3 py-1.5 rounded-xl border font-semibold flex items-center gap-1.5 transition-colors"
+              style={{
+                borderColor: "var(--brand-gold)",
+                backgroundColor: "var(--afa-champagne-soft)",
+                color: "var(--text-primary)",
+              }}
+            >
+              <span>
+                {(() => {
+                  const found = stages.find((x) => x.code === stageFilter);
+                  return found ? (isAr ? found.nameAr : found.nameFr) : stageFilter;
+                })()}
+              </span>
+              <LucideIcon name="X" size={12} />
+            </button>
+          )}
         </div>
 
         <button
@@ -204,8 +237,17 @@ export function ProductionView({
 
       {/* Kanban Board (Dynamic stages from Settings) */}
       <div className="overflow-x-auto pb-2">
-        <div className="flex gap-4 min-w-max lg:min-w-0 lg:grid" style={{ gridTemplateColumns: `repeat(${Math.min(stages.length, 6)}, minmax(220px, 1fr))` }}>
-          {stages.map((st, stageIdx) => {
+        {(() => {
+          const visibleStages = stageFilter ? stages.filter((s) => s.code === stageFilter) : stages;
+          return (
+            <div
+              className="flex gap-4 min-w-max lg:min-w-0 lg:grid"
+              style={{
+                gridTemplateColumns: `repeat(${Math.max(1, Math.min(visibleStages.length, 6))}, minmax(220px, 1fr))`,
+              }}
+            >
+              {visibleStages.map((st) => {
+            const stageIdx = stages.findIndex((x) => x.code === st.code);
             const columnOrders = activeOrders.filter((po: ProductionOrderItem) => {
               if (po.status === "COMPLETED") return stageIdx === stages.length - 1;
               return po.stageCode === st.code || (stageIdx === 0 && !stages.some((x) => x.code === po.stageCode));
@@ -339,7 +381,9 @@ export function ProductionView({
               </div>
             );
           })}
-        </div>
+            </div>
+          );
+        })()}
       </div>
 
       {/* Create Order Modal */}

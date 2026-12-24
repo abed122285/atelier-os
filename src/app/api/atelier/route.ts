@@ -307,14 +307,37 @@ export async function GET(request: NextRequest) {
 
     const canViewAudit =
       user.accountType === "OWNER" || evaluateUserPermission(user, "settings.manage");
-    const [warehouses, colors, sizes, units, productionStages, billOfMaterials, auditLogs] = await Promise.all([
+    const orgProductionOrderIds = Array.isArray(productionOrders)
+      ? productionOrders.map((po) => po.id).filter((id): id is string => typeof id === "string" && id.length > 0)
+      : [];
+    const [
+      warehouses,
+      colors,
+      sizes,
+      units,
+      productionStages,
+      billOfMaterials,
+      supplierPayments,
+      qualityChecks,
+      productionConsumptions,
+      auditLogs,
+    ] = await Promise.all([
       safeOptionalSelect(admin.from("warehouses").select("*").eq("organization_id", orgId).order("is_default", { ascending: false })),
       safeOptionalSelect(admin.from("atelier_colors").select("*").eq("organization_id", orgId).order("sort_order", { ascending: true })),
       safeOptionalSelect(admin.from("atelier_sizes").select("*").eq("organization_id", orgId).order("sort_order", { ascending: true })),
       safeOptionalSelect(admin.from("atelier_units").select("*").eq("organization_id", orgId).order("code", { ascending: true })),
       safeOptionalSelect(admin.from("production_stages").select("*").eq("organization_id", orgId).order("sort_order", { ascending: true })),
-      canViewModels || canViewProduction
+      canViewModels || canViewProduction || canViewFinance
         ? safeOptionalSelect(admin.from("bill_of_materials").select("*, bill_of_material_items(*)").eq("organization_id", orgId).eq("is_active", true))
+        : Promise.resolve([]),
+      canViewPurchases || canViewFinance
+        ? safeOptionalSelect(admin.from("supplier_payments").select("id, supplier_id, purchase_id, amount, payment_date, payment_method, payment_number").eq("organization_id", orgId).order("payment_date", { ascending: false }))
+        : Promise.resolve([]),
+      canViewProduction
+        ? safeOptionalSelect(admin.from("quality_checks").select("id, production_order_id, inspected_qty, accepted_qty, rejected_qty, inspector_name, notes, checked_at").eq("organization_id", orgId).order("checked_at", { ascending: false }))
+        : Promise.resolve([]),
+      canViewProduction && orgProductionOrderIds.length > 0
+        ? safeOptionalSelect(admin.from("production_consumptions").select("id, production_order_id, material_id, reserved_qty, consumed_qty, unit_cost_snapshot, total_cost_snapshot, created_at").in("production_order_id", orgProductionOrderIds))
         : Promise.resolve([]),
       canViewAudit
         ? safeOptionalSelect(admin.from("audit_logs").select("id, action_code, actor_username, actor_role, entity_type, entity_id, summary_ar, summary_fr, created_at").eq("organization_id", orgId).order("created_at", { ascending: false }).limit(100))
@@ -324,7 +347,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       ok: true,
       system: "ATELIER OS — Maison AFAF EL ASSLI",
-      version: "3.1.0",
+      version: "3.2.0",
       currentAlgiersDate: getAlgiersCurrentDateIso(),
       data: {
         settings,
@@ -336,11 +359,14 @@ export async function GET(request: NextRequest) {
         productionStages,
         billOfMaterials,
         suppliers,
+        supplierPayments,
         materials,
         materialMovements,
         purchases,
         models,
         productionOrders,
+        qualityChecks,
+        productionConsumptions,
         finishedProducts,
         finishedMovements,
         customers,

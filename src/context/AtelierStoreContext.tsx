@@ -202,6 +202,38 @@ export interface ExpenseItem {
   method: string;
 }
 
+export interface SupplierPaymentRecord {
+  id: string;
+  supplierId: string;
+  purchaseId?: string | null;
+  amount: number;
+  date: string;
+  method: string;
+  paymentNumber?: string;
+}
+
+export interface QualityCheckRecord {
+  id: string;
+  productionOrderId: string;
+  inspectedQty: number;
+  acceptedQty: number;
+  rejectedQty: number;
+  inspectorName: string;
+  notes?: string;
+  checkedAt: string;
+}
+
+export interface ProductionConsumptionRecord {
+  id: string;
+  productionOrderId: string;
+  materialId: string;
+  reservedQty: number;
+  consumedQty: number;
+  unitCostSnapshot: number;
+  totalCostSnapshot: number;
+  createdAt?: string;
+}
+
 export interface WorkshopSettingsState {
   name: string;
   nameAr: string;
@@ -290,6 +322,9 @@ const EMPTY_STATE = {
   refunds: [] as any[],
   auditLogs: [] as any[],
   expenses: [] as ExpenseItem[],
+  supplierPayments: [] as SupplierPaymentRecord[],
+  qualityChecks: [] as QualityCheckRecord[],
+  productionConsumptions: [] as ProductionConsumptionRecord[],
 };
 
 const AtelierContext = createContext<any>(null);
@@ -646,6 +681,41 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
                 labelFr: ex.title_fr || "",
                 amount: Number(ex.amount ?? 0),
                 method: ex.payment_method || "CASH",
+              }))
+            : [],
+          supplierPayments: Array.isArray(d.supplierPayments)
+            ? d.supplierPayments.map((sp: any) => ({
+                id: sp.id,
+                supplierId: sp.supplier_id,
+                purchaseId: sp.purchase_id || null,
+                amount: Number(sp.amount ?? 0),
+                date: sp.payment_date || getAlgiersDateIso(),
+                method: sp.payment_method || "CASH",
+                paymentNumber: sp.payment_number || "",
+              }))
+            : [],
+          qualityChecks: Array.isArray(d.qualityChecks)
+            ? d.qualityChecks.map((qc: any) => ({
+                id: qc.id,
+                productionOrderId: qc.production_order_id,
+                inspectedQty: Number(qc.inspected_qty ?? 0),
+                acceptedQty: Number(qc.accepted_qty ?? 0),
+                rejectedQty: Number(qc.rejected_qty ?? 0),
+                inspectorName: qc.inspector_name || "",
+                notes: qc.notes || "",
+                checkedAt: qc.checked_at || "",
+              }))
+            : [],
+          productionConsumptions: Array.isArray(d.productionConsumptions)
+            ? d.productionConsumptions.map((pc: any) => ({
+                id: pc.id,
+                productionOrderId: pc.production_order_id,
+                materialId: pc.material_id,
+                reservedQty: Number(pc.reserved_qty ?? 0),
+                consumedQty: Number(pc.consumed_qty ?? 0),
+                unitCostSnapshot: Number(pc.unit_cost_snapshot ?? 0),
+                totalCostSnapshot: Number(pc.total_cost_snapshot ?? 0),
+                createdAt: pc.created_at || "",
               }))
             : [],
         }));
