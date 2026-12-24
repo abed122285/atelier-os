@@ -25,39 +25,39 @@ import {
 import type { ProductionStage } from "@/lib/catalog";
 import { LucideIcon } from "@/components/icons/LucideIcons";
 
-// Corporate Multi-Accent BI Palette (Atelier Wine reserved for brand buttons)
+// Dual Luxury Atelier Chart Palette (Day Light + Glowing Obsidian Night)
 export const BI_COLORS = {
-  blue: "#2563EB",
-  blueDark: "#60A5FA",
-  indigo: "#7C3AED",
-  indigoDark: "#A78BFA",
-  emerald: "#059669",
-  emeraldDark: "#34D399",
-  amber: "#D97706",
-  amberDark: "#FBBF24",
-  cyan: "#0891B2",
-  cyanDark: "#22D3EE",
-  rose: "#E11D48",
+  blue: "#4A1525",
+  blueDark: "#B83B5E",
+  indigo: "#C5A059",
+  indigoDark: "#E5C17B",
+  emerald: "#0F766E",
+  emeraldDark: "#2DD4BF",
+  amber: "#B45309",
+  amberDark: "#E5C17B",
+  cyan: "#0F766E",
+  cyanDark: "#2DD4BF",
+  rose: "#BE123C",
   roseDark: "#FB7185",
-  slate: "#64748B",
+  slate: "#1E293B",
   slateDark: "#94A3B8",
 } as const;
 
 export const BI_PALETTE_LIGHT = [
-  "#2563EB",
-  "#7C3AED",
-  "#059669",
-  "#D97706",
-  "#0891B2",
-  "#E11D48",
+  "#4A1525",
+  "#C5A059",
+  "#0F766E",
+  "#1E293B",
+  "#7C2D44",
+  "#BE123C",
 ];
 
 export const BI_PALETTE_DARK = [
-  "#60A5FA",
-  "#A78BFA",
-  "#34D399",
-  "#FBBF24",
-  "#22D3EE",
+  "#B83B5E",
+  "#E5C17B",
+  "#2DD4BF",
+  "#94A3B8",
+  "#D9778A",
   "#FB7185",
 ];
 
@@ -495,20 +495,17 @@ export function ProfitAndSalesBreakdownRow({
 
 export function InventoryAndProductionHealthRow({
   materials,
-  productionOrders,
-  stages,
   onNavigate,
   lang,
   isDark,
   t,
 }: Omit<SharedPanelProps, "tooltipStyle" | "gridStroke" | "tickFill"> & {
   materials: MaterialItem[];
-  productionOrders: ProductionOrderItem[];
-  stages: ProductionStage[];
+  productionOrders?: ProductionOrderItem[];
+  stages?: ProductionStage[];
   onNavigate: (tab: "inventory" | "production" | "pos" | "invoices" | "models" | "finance" | "customers") => void;
 }) {
   const isAr = lang === "ar";
-  const palette = isDark ? BI_PALETTE_DARK : BI_PALETTE_LIGHT;
 
   // Material health vs reorder threshold (sorted most urgent first)
   const stockHealth = useMemo(() => {
@@ -537,37 +534,13 @@ export function InventoryAndProductionHealthRow({
     return { total: materials.length, healthyCount, healthPct, rows: ranked };
   }, [materials]);
 
-  // Production pipeline funnel driven dynamically by production_stages
-  const productionFunnel = useMemo(() => {
-    const active = productionOrders.filter((po) => po.status !== "COMPLETED");
-    const completed = productionOrders.filter((po) => po.status === "COMPLETED");
-    const totalPiecesWip = active.reduce((s, po) => s + Number(po.qty || 0), 0);
-    const totalPiecesDone = completed.reduce((s, po) => s + Number(po.acceptedQty || po.qty || 0), 0);
-
-    const rows = stages.map((st, idx) => {
-      const ordersInStage = active.filter((po) => po.stageCode === st.code);
-      const pieces = ordersInStage.reduce((s, po) => s + Number(po.qty || 0), 0);
-      return {
-        code: st.code,
-        name: isAr ? st.nameAr : st.nameFr,
-        orders: ordersInStage.length,
-        pieces,
-        color: st.colorHex || palette[idx % palette.length],
-        isQc: Boolean(st.isQcGate),
-      };
-    });
-
-    const maxPieces = Math.max(1, ...rows.map((r) => Math.max(r.pieces, r.orders)));
-    return { activeCount: active.length, completedCount: completed.length, totalPiecesWip, totalPiecesDone, rows, maxPieces };
-  }, [productionOrders, stages, isAr, palette]);
-
   return (
-    <section className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+    <section className="grid grid-cols-1 gap-5">
       {/* Material Stock Health vs Reorder Threshold */}
-      <div className="afa-glass-card xl:col-span-6 rounded-2xl p-5 sm:p-6 flex flex-col gap-4">
+      <div className="afa-v16-glass rounded-2xl p-5 sm:p-6 flex flex-col gap-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
-            <h3 className="text-sm font-bold">
+            <h3 className="afa-ar-heading text-sm font-bold text-[var(--v14-ink)]">
               {t("صحة المخزون مقابل الحد الأدنى", "Santé du stock vs seuil min.")}
             </h3>
             <p className="text-xs mt-0.5" style={{ color: "var(--v14-ink-muted)" }}>
@@ -584,15 +557,15 @@ export function InventoryAndProductionHealthRow({
                 backgroundColor:
                   stockHealth.healthPct >= 80
                     ? isDark
-                      ? "rgba(52,211,153,0.16)"
-                      : "rgba(5,150,105,0.12)"
+                      ? "rgba(45,212,191,0.16)"
+                      : "rgba(15,118,110,0.1)"
                     : stockHealth.healthPct >= 50
                       ? isDark
-                        ? "rgba(251,191,36,0.16)"
-                        : "rgba(217,119,6,0.12)"
+                        ? "rgba(229,193,123,0.16)"
+                        : "rgba(180,83,9,0.12)"
                       : isDark
                         ? "rgba(251,113,133,0.16)"
-                        : "rgba(225,29,72,0.12)",
+                        : "rgba(190,18,60,0.1)",
                 color:
                   stockHealth.healthPct >= 80
                     ? isDark
@@ -612,8 +585,8 @@ export function InventoryAndProductionHealthRow({
             <button
               type="button"
               onClick={() => onNavigate("inventory")}
-              className="text-xs font-semibold hover:underline"
-              style={{ color: isDark ? BI_COLORS.blueDark : BI_COLORS.blue }}
+              className="afa-fluid-press text-xs font-semibold hover:underline"
+              style={{ color: isDark ? BI_COLORS.indigoDark : BI_COLORS.blue }}
             >
               {t("المخزون", "Stock")}
             </button>
@@ -622,8 +595,8 @@ export function InventoryAndProductionHealthRow({
 
         {stockHealth.rows.length === 0 ? (
           <div
-            className="flex-1 min-h-[210px] rounded-xl border border-dashed flex flex-col items-center justify-center gap-2 text-center p-4"
-            style={{ borderColor: "var(--v14-border)", color: "var(--v14-ink-muted)" }}
+            className="min-h-[120px] rounded-xl border border-dashed flex flex-col items-center justify-center gap-2 text-center p-4"
+            style={{ borderColor: "var(--afa-v15-border)", color: "var(--v14-ink-muted)" }}
           >
             <LucideIcon name="Boxes" size={22} className="opacity-45" />
             <p className="text-xs">
@@ -683,7 +656,7 @@ export function InventoryAndProductionHealthRow({
                 </div>
               );
             })}
-            <div className="pt-1 flex items-center gap-3 text-[10px]" style={{ color: "var(--v14-ink-muted)" }}>
+            <div className="pt-1 flex flex-wrap items-center gap-3 text-[10px]" style={{ color: "var(--v14-ink-muted)" }}>
               <span className="inline-flex items-center gap-1">
                 <span className="w-2 h-2 rounded-full" style={{ backgroundColor: isDark ? BI_COLORS.emeraldDark : BI_COLORS.emerald }} />
                 {t("مستقر", "Sain")}
@@ -701,106 +674,6 @@ export function InventoryAndProductionHealthRow({
                 {t("الحد الأدنى", "Seuil")}
               </span>
             </div>
-          </div>
-        )}
-      </div>
-
-      {/* Dynamic Production Stage Funnel */}
-      <div className="afa-glass-card xl:col-span-6 rounded-2xl p-5 sm:p-6 flex flex-col gap-4">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h3 className="text-sm font-bold">
-              {t("قمع مراحل الإنتاج (WIP)", "Pipeline des étapes de production")}
-            </h3>
-            <p className="text-xs mt-0.5" style={{ color: "var(--v14-ink-muted)" }}>
-              {t(
-                "توزيع أوامر التصنيع والقطع على مراحل الورشة الحية",
-                "Répartition en direct des ordres et pièces par étape"
-              )}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigate("production")}
-            className="text-xs font-semibold hover:underline shrink-0"
-            style={{ color: isDark ? BI_COLORS.indigoDark : BI_COLORS.indigo }}
-          >
-            {t("الإنتاج", "Production")}
-          </button>
-        </div>
-
-        {/* Mini WIP Summary Strip */}
-        <div className="grid grid-cols-3 gap-2 text-xs">
-          <div className="rounded-xl border border-[var(--v14-border-subtle)] bg-[var(--v14-pill-bg)]/45 px-3 py-2">
-            <div className="text-[10px]" style={{ color: "var(--v14-ink-muted)" }}>{t("قيد التنفيذ", "En cours")}</div>
-            <div className="font-mono font-bold text-sm tabular-nums" style={{ color: isDark ? BI_COLORS.indigoDark : BI_COLORS.indigo }}>
-              {productionFunnel.activeCount} {t("أمر", "OF")}
-            </div>
-          </div>
-          <div className="rounded-xl border border-[var(--v14-border-subtle)] bg-[var(--v14-pill-bg)]/45 px-3 py-2">
-            <div className="text-[10px]" style={{ color: "var(--v14-ink-muted)" }}>{t("قطع بالورشة", "Pièces WIP")}</div>
-            <div className="font-mono font-bold text-sm tabular-nums" style={{ color: isDark ? BI_COLORS.blueDark : BI_COLORS.blue }}>
-              {productionFunnel.totalPiecesWip}
-            </div>
-          </div>
-          <div className="rounded-xl border border-[var(--v14-border-subtle)] bg-[var(--v14-pill-bg)]/45 px-3 py-2">
-            <div className="text-[10px]" style={{ color: "var(--v14-ink-muted)" }}>{t("مكتملة", "Terminées")}</div>
-            <div className="font-mono font-bold text-sm tabular-nums" style={{ color: isDark ? BI_COLORS.emeraldDark : BI_COLORS.emerald }}>
-              {productionFunnel.totalPiecesDone}
-            </div>
-          </div>
-        </div>
-
-        {productionFunnel.rows.length === 0 ? (
-          <div
-            className="flex-1 min-h-[160px] rounded-xl border border-dashed flex flex-col items-center justify-center gap-2 text-center p-4"
-            style={{ borderColor: "var(--v14-border)", color: "var(--v14-ink-muted)" }}
-          >
-            <LucideIcon name="Factory" size={22} className="opacity-45" />
-            <p className="text-xs">{t("لا توجد مراحل إنتاج مفعّلة بعد.", "Aucune étape active.")}</p>
-          </div>
-        ) : (
-          <div className="space-y-2.5">
-            {productionFunnel.rows.map((st) => {
-              const ratio =
-                st.pieces > 0 || st.orders > 0
-                  ? Math.max(0.08, Math.max(st.pieces, st.orders) / productionFunnel.maxPieces)
-                  : 0.02;
-              return (
-                <div key={st.code} className="space-y-1">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: st.color }} />
-                      <span className="font-semibold truncate">{st.name}</span>
-                      {st.isQc && (
-                        <span
-                          className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#059669]/15 text-[#059669] dark:text-[#34D399] shrink-0"
-                        >
-                          QC
-                        </span>
-                      )}
-                    </div>
-                    <span className="font-mono text-[11px] tabular-nums shrink-0" style={{ color: "var(--v14-ink-muted)" }}>
-                      {st.orders} {t("أمر", "OF")} • {st.pieces} {t("ق", "pcs")}
-                    </span>
-                  </div>
-                  <div
-                    className="h-2.5 w-full rounded-full overflow-hidden"
-                    style={{ backgroundColor: "var(--v14-pill-bg)" }}
-                  >
-                    <div
-                      className="h-full rounded-full transition-transform duration-500"
-                      style={{
-                        backgroundColor: st.color,
-                        opacity: st.orders > 0 ? 1 : 0.25,
-                        transformOrigin: isAr ? "right" : "left",
-                        transform: `scaleX(${ratio})`,
-                      }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
           </div>
         )}
       </div>

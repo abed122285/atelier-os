@@ -199,6 +199,8 @@ export default function AtelierAppShell() {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setCommandOpen((o) => !o);
+      } else if (e.key === "Escape") {
+        setMobileDrawerOpen(false);
       }
     };
     window.addEventListener("keydown", onGlobalKey);
@@ -445,162 +447,218 @@ export default function AtelierAppShell() {
     authUser.roleCode === "OWNER_ADMIN" ||
     (authUser.permissions || []).includes("settings.manage");
 
-  return (
-    <MotionConfig reducedMotion="user">
-    <div
-      dir={isAr ? "rtl" : "ltr"}
-      className="min-h-screen flex flex-col md:flex-row bg-[var(--color-background)] text-[var(--color-text)]"
-    >
-      {mobileDrawerOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-[#1B0F14]/60 md:hidden"
-          onClick={() => setMobileDrawerOpen(false)}
-        />
-      )}
+  const workshopPrimaryName =
+    (isAr ? state.workshop.nameAr : state.workshop.nameFr) ||
+    state.workshop.name ||
+    "ATELIER OS";
+  const workshopSecondaryName =
+    (isAr ? state.workshop.nameFr : state.workshop.nameAr) || "";
+  const workshopCity = (state.workshop.city || "").trim();
+  const workshopLogo = state.workshop.logoUrl || "/assets/logo_af_crest.webp";
 
-      <aside
-        className={`fixed md:sticky top-0 z-50 h-screen flex flex-col bg-[#64283E] dark:bg-[#2E141F] text-[#F4EEE7] border-e border-[#B18B56]/25 transition-transform shrink-0 ${
-          sidebarCollapsed ? "md:w-20" : "md:w-64 lg:w-72"
-        } ${
-          mobileDrawerOpen
-            ? "translate-x-0 w-72"
-            : isAr
-              ? "translate-x-full md:translate-x-0"
-              : "-translate-x-full md:translate-x-0"
-        }`}
-      >
-        <div className="p-4 border-b border-[#E4D0AE]/15 flex items-center justify-between bg-[#4E1F30]/60 dark:bg-[#241019]">
-          <div className="flex items-center gap-3 overflow-hidden">
-            <div className="w-11 h-11 rounded-xl bg-[#4E1F30] dark:bg-[#2E141F] border border-[#B18B56]/45 flex items-center justify-center shrink-0 p-1.5 overflow-hidden">
-              <img src="/assets/logo_af_crest.webp" alt="AFAF EL ASLI" className="w-full h-full object-contain" />
-            </div>
-            {!sidebarCollapsed && (
-              <div className="min-w-0">
-                <div className="font-display text-base font-semibold tracking-[0.1em] text-[#F4EEE7] truncate">
-                  AFAF EL ASLI
-                </div>
-                <div className="text-[11px] text-[#E4D0AE] truncate">
-                  {t("ورشة عفاف الاصلي • ATELIER OS", "Haute Couture • ATELIER OS")}
-                </div>
-              </div>
-            )}
+  const renderSidebarBody = (isMobileDrawer: boolean) => (
+    <>
+      <div className="p-4 border-b border-[#E4D0AE]/15 flex items-center justify-between bg-[#4E1F30]/60 dark:bg-[#190F14]/80">
+        <div className="flex items-center gap-3 overflow-hidden">
+          <div className="w-11 h-11 rounded-xl bg-[#4E1F30] dark:bg-[#24161D] border border-[#C5A059]/45 flex items-center justify-center shrink-0 p-1.5 overflow-hidden">
+            <img src={workshopLogo} alt={workshopPrimaryName} className="w-full h-full object-contain" />
           </div>
-          <button
-            type="button"
-            aria-label={t("طي القائمة", "Réduire le menu")}
-            onClick={() => setSidebarCollapsed((c) => !c)}
-            className="hidden md:flex w-8 h-8 items-center justify-center rounded-lg text-[#E4D0AE]/80 hover:text-[#F4EEE7] hover:bg-white/10 transition-colors"
-          >
-            <LucideIcon name="Menu" size={17} />
-          </button>
+          {(isMobileDrawer || !sidebarCollapsed) && (
+            <div className="min-w-0">
+              <div className="font-display text-sm font-semibold tracking-[0.06em] text-[#F6F2EB] truncate">
+                {workshopPrimaryName}
+              </div>
+              <div className="text-[11px] text-[#E5C17B] truncate">
+                {workshopSecondaryName && workshopSecondaryName !== workshopPrimaryName
+                  ? workshopSecondaryName
+                  : "ATELIER OS"}
+              </div>
+            </div>
+          )}
+        </div>
+        {isMobileDrawer ? (
           <button
             type="button"
             aria-label={t("إغلاق القائمة", "Fermer le menu")}
             onClick={() => setMobileDrawerOpen(false)}
-            className="md:hidden w-9 h-9 flex items-center justify-center rounded-lg text-[#E4D0AE]"
+            className="afa-fluid-press w-9 h-9 flex items-center justify-center rounded-xl text-[#E5C17B] hover:bg-white/10"
           >
             <LucideIcon name="X" size={18} />
           </button>
-        </div>
-
-        <nav className="flex-1 overflow-y-auto py-3 px-2.5 space-y-1">
-          {visibleNavItems.map((item) => {
-            const isActive = activeTab === item.key;
-            return (
-              <button
-                key={item.key}
-                type="button"
-                aria-current={isActive ? "page" : undefined}
-                onClick={() => {
-                  setActiveTab(item.key);
-                  setMobileDrawerOpen(false);
-                }}
-                className={`w-full min-h-[42px] flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium transition-colors ${
-                  isActive
-                    ? "bg-[#E4D0AE] text-[#382B29] font-semibold"
-                    : "text-[#F4EEE7]/85 hover:bg-[#4E1F30]/65 hover:text-[#F4EEE7] border border-transparent"
-                }`}
-              >
-                <LucideIcon
-                  name={item.icon}
-                  size={17}
-                  className={isActive ? "text-[#64283E]" : "text-[#E4D0AE]/80"}
-                />
-                {!sidebarCollapsed && <span className="truncate">{isAr ? item.ar : item.fr}</span>}
-              </button>
-            );
-          })}
-        </nav>
-
-        {!sidebarCollapsed && (
-          <div className="p-3.5 border-t border-[#E4D0AE]/15 bg-[#4E1F30]/55 dark:bg-[#241019] text-[11px] text-[#F4EEE7]/80 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="truncate font-semibold text-[#F4EEE7]">{authUser.fullName}</span>
-              <span className="px-2 py-0.5 rounded-full bg-[#E4D0AE] text-[#382B29] text-[10px] font-mono font-semibold">
-                {authUser.accountType === "OWNER" ? "OWNER" : authUser.roleCode}
-              </span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="truncate">{syncLabel}</span>
-              <span className="font-mono text-[#E4D0AE] tabular-nums">{kpis.currentDateIso}</span>
-            </div>
-          </div>
+        ) : (
+          <button
+            type="button"
+            aria-label={t("طي القائمة", "Réduire le menu")}
+            onClick={() => setSidebarCollapsed((c) => !c)}
+            className="afa-fluid-press hidden lg:flex w-8 h-8 items-center justify-center rounded-lg text-[#E5C17B]/85 hover:text-[#F6F2EB] hover:bg-white/10 transition-colors"
+          >
+            <LucideIcon name="Menu" size={17} />
+          </button>
         )}
+      </div>
+
+      <nav className="flex-1 overflow-y-auto py-3 px-2.5 space-y-1">
+        {visibleNavItems.map((item) => {
+          const isActive = activeTab === item.key;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              aria-current={isActive ? "page" : undefined}
+              onClick={() => {
+                setActiveTab(item.key);
+                setMobileDrawerOpen(false);
+              }}
+              className={`afa-fluid-press w-full min-h-[42px] flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium transition-colors ${
+                isActive
+                  ? "bg-gradient-to-l from-[#E5C17B] to-[#D4B06A] text-[#28161E] font-bold shadow-sm"
+                  : "text-[#F6F2EB]/85 hover:bg-white/10 hover:text-[#F6F2EB] border border-transparent"
+              }`}
+            >
+              <LucideIcon
+                name={item.icon}
+                size={17}
+                className={isActive ? "text-[#4A1525]" : "text-[#E5C17B]/85"}
+              />
+              {(isMobileDrawer || !sidebarCollapsed) && (
+                <span className="truncate">{isAr ? item.ar : item.fr}</span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
+
+      {(isMobileDrawer || !sidebarCollapsed) && (
+        <div className="p-3.5 border-t border-[#E4D0AE]/15 bg-[#3D1624]/60 dark:bg-[#190F14]/80 text-[11px] text-[#F6F2EB]/85 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="truncate font-semibold text-[#F6F2EB]">{authUser.fullName}</span>
+            <span className="px-2 py-0.5 rounded-full bg-[#E5C17B] text-[#28161E] text-[10px] font-mono font-bold">
+              {authUser.accountType === "OWNER" ? "OWNER" : authUser.roleCode}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="truncate">{syncLabel}</span>
+            <span className="font-mono text-[#E5C17B] tabular-nums">{kpis.currentDateIso}</span>
+          </div>
+          {isMobileDrawer && (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileDrawerOpen(false);
+                logout();
+              }}
+              className="afa-fluid-press w-full min-h-[38px] mt-1 rounded-xl border border-[#FB7185]/35 bg-[#FB7185]/12 text-[#FECDD3] text-xs font-semibold flex items-center justify-center gap-1.5"
+            >
+              <span>{t("تسجيل الخروج", "Se déconnecter")}</span>
+            </button>
+          )}
+        </div>
+      )}
+    </>
+  );
+
+  return (
+    <MotionConfig reducedMotion="user">
+    <div
+      dir={isAr ? "rtl" : "ltr"}
+      className="afa-theme-smooth min-h-screen flex flex-col lg:flex-row bg-[var(--afa-v15-canvas)] text-[var(--color-text)]"
+    >
+      {/* Mobile / Tablet (< 1024px) Interruptible Spring Drawer */}
+      <AnimatePresence>
+        {mobileDrawerOpen && (
+          <>
+            <motion.div
+              key="mobile-drawer-scrim"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] lg:hidden"
+              onClick={() => setMobileDrawerOpen(false)}
+              aria-hidden="true"
+            />
+            <motion.aside
+              key="mobile-drawer-panel"
+              role="dialog"
+              aria-modal="true"
+              aria-label={t("قائمة التنقل", "Menu de navigation")}
+              initial={{ x: isAr ? "100%" : "-100%" }}
+              animate={{ x: 0 }}
+              exit={{ x: isAr ? "100%" : "-100%" }}
+              transition={{ type: "spring", bounce: 0, duration: 0.35 }}
+              className={`fixed top-0 bottom-0 z-50 w-72 max-w-[85vw] flex flex-col bg-[#4A1525] dark:bg-[#1E1319] text-[#F6F2EB] border-[#C5A059]/25 shadow-2xl lg:hidden ${
+                isAr ? "right-0 border-l" : "left-0 border-r"
+              }`}
+            >
+              {renderSidebarBody(true)}
+            </motion.aside>
+          </>
+        )}
+      </AnimatePresence>
+
+      {/* Desktop (>= 1024px) Persistent Collapsible Sidebar */}
+      <aside
+        className={`hidden lg:flex lg:sticky top-0 z-30 h-screen flex-col bg-[#4A1525] dark:bg-[#1E1319] text-[#F6F2EB] border-e border-[#C5A059]/22 shrink-0 transition-transform ${
+          sidebarCollapsed ? "lg:w-20" : "lg:w-64 xl:w-72"
+        }`}
+      >
+        {renderSidebarBody(false)}
       </aside>
 
-      <div className="flex-1 flex flex-col min-w-0 pb-20 md:pb-0">
-        <header className="sticky top-0 z-30 border-b border-[var(--v14-border)] bg-[var(--v14-card)] shadow-[var(--v14-shadow)] px-4 lg:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+      <div className="flex-1 flex flex-col min-w-0">
+        <header className="afa-sticky-translucent afa-theme-smooth sticky top-0 z-30 px-3.5 sm:px-5 lg:px-6 py-2.5 flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               aria-label={t("فتح القائمة", "Ouvrir le menu")}
               onClick={() => setMobileDrawerOpen(true)}
-              className="md:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl border border-[var(--v14-border)] text-[var(--color-text)] hover:bg-[var(--afa-champagne-soft)] transition-colors"
+              className="afa-fluid-press lg:hidden min-w-[42px] min-h-[42px] flex items-center justify-center rounded-xl border border-[var(--afa-v15-border)] bg-[var(--afa-v15-card)] text-[var(--color-text)] shrink-0"
             >
               <LucideIcon name="Menu" size={20} />
             </button>
-            <div>
-              <h1 className="text-base sm:text-lg font-bold flex items-center gap-2 text-[var(--color-text)]">
-                <LucideIcon name={activeNav.icon} size={18} className="text-[var(--accent)]" />
+            <div className="min-w-0">
+              <h1 className="afa-ar-heading text-sm sm:text-base lg:text-lg font-bold flex items-center gap-2 text-[var(--color-text)] truncate">
+                <LucideIcon name={activeNav.icon} size={18} className="text-[var(--afa-v15-wine)] shrink-0" />
                 <BlurText text={isAr ? activeNav.ar : activeNav.fr} />
               </h1>
-              <p className="text-xs text-[var(--v14-ink-muted)] hidden sm:block">
-                {state.workshop.name} — {state.workshop.city}
+              <p className="text-[11px] text-[var(--v14-ink-muted)] hidden sm:block truncate">
+                {workshopCity ? `${workshopPrimaryName} — ${workshopCity}` : workshopPrimaryName}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setCommandOpen(true)}
-              className="hidden sm:flex min-h-[40px] items-center gap-2 px-3 py-2 rounded-xl text-xs border border-[var(--v14-border)] bg-[var(--color-background)] text-[var(--v14-ink-muted)] hover:bg-[var(--afa-champagne-soft)] transition-colors"
+              className="afa-fluid-press hidden md:flex min-h-[40px] items-center gap-2 px-3 py-2 rounded-xl text-xs border border-[var(--afa-v15-border)] bg-[var(--afa-v15-card)] text-[var(--v14-ink-muted)]"
             >
               <LucideIcon name="Search" size={14} />
               <span>{t("بحث سريع...", "Recherche...")}</span>
-              <kbd className="hidden lg:inline px-1.5 py-0.5 rounded border border-[var(--v14-border)] text-[10px] font-mono">Ctrl+K</kbd>
+              <kbd className="hidden xl:inline px-1.5 py-0.5 rounded border border-[var(--afa-v15-border)] text-[10px] font-mono">Ctrl+K</kbd>
             </button>
             <button
               type="button"
               aria-label={t("مسح QR أو باركود", "Scanner QR / code-barres")}
               onClick={() => setScannerOpen(true)}
-              className="min-w-[40px] min-h-[40px] px-2.5 py-2 rounded-xl text-xs border border-[var(--v14-border)] bg-[var(--v14-card)] text-[var(--color-text)] flex items-center justify-center transition-colors hover:bg-[var(--afa-champagne-soft)]"
+              className="afa-fluid-press min-w-[40px] min-h-[40px] px-2 rounded-xl text-xs border border-[var(--afa-v15-border)] bg-[var(--afa-v15-card)] text-[var(--color-text)] flex items-center justify-center"
             >
               <LucideIcon name="ScanLine" size={16} />
             </button>
             <button
               type="button"
               onClick={() => setLang(isAr ? "fr" : "ar")}
-              className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold border border-[var(--v14-border)] bg-[var(--v14-card)] text-[var(--color-text)] flex items-center gap-1.5 transition-colors hover:bg-[var(--afa-champagne-soft)]"
+              className="afa-fluid-press min-h-[40px] px-2.5 sm:px-3 rounded-xl text-xs font-semibold border border-[var(--afa-v15-border)] bg-[var(--afa-v15-card)] text-[var(--color-text)] flex items-center gap-1.5"
             >
               <LucideIcon name="Languages" size={15} />
-              <span>{isAr ? "FR" : "عربي"}</span>
+              <span>{isAr ? "FR" : "ع"}</span>
             </button>
             <button
               type="button"
-              aria-label={isDark ? "Light mode" : "Dark mode"}
+              aria-label={isDark ? t("الوضع النهاري", "Mode clair") : t("الوضع الليلي", "Mode sombre")}
+              title={isDark ? t("الوضع النهاري الفاخر", "Mode Jour") : t("الوضع الليلي Obsidian", "Mode Nuit Obsidian")}
               onClick={() => setTheme(isDark ? "light" : "dark")}
-              className="min-w-[40px] min-h-[40px] px-2.5 py-2 rounded-xl text-xs border border-[var(--v14-border)] bg-[var(--v14-card)] text-[var(--color-text)] flex items-center justify-center transition-colors hover:bg-[var(--afa-champagne-soft)]"
+              className="afa-fluid-press min-w-[40px] min-h-[40px] px-2 rounded-xl text-xs border border-[var(--afa-v15-border)] bg-[var(--afa-v15-card)] text-[var(--afa-v15-gold)] flex items-center justify-center"
             >
               <LucideIcon name={isDark ? "Sun" : "Moon"} size={16} />
             </button>
@@ -608,27 +666,27 @@ export default function AtelierAppShell() {
               <button
                 type="button"
                 onClick={() => setActiveTab("pos")}
-                className="min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#64283E] hover:bg-[#4E1F30] text-[#F4EEE7] flex items-center gap-1.5 transition-colors"
+                className="afa-fluid-press hidden sm:flex min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#4A1525] hover:bg-[#3A101D] dark:bg-[#B83B5E] dark:hover:bg-[#CC4C70] text-[#FAF9F7] items-center gap-1.5"
               >
                 <LucideIcon name="ShoppingCart" size={15} />
-                <span className="hidden lg:inline">{t("نقطة البيع POS", "Vente POS")}</span>
+                <span className="hidden xl:inline">{t("نقطة البيع POS", "Vente POS")}</span>
               </button>
             )}
             <button
               type="button"
               onClick={logout}
-              className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold border border-[var(--v14-alert)]/30 text-[var(--v14-alert)] hover:bg-[var(--v14-alert-soft)] transition-colors"
+              className="afa-fluid-press hidden sm:flex min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold border border-[var(--v14-alert)]/30 text-[var(--v14-alert)] hover:bg-[var(--v14-alert-soft)] items-center"
             >
               {t("خروج", "Quitter")}
             </button>
           </div>
         </header>
 
-        <main className="flex-1 p-4 pb-24 md:pb-6 lg:p-6 space-y-6 max-w-[1600px] w-full mx-auto">
+        <main className="flex-1 px-3 sm:px-4 lg:px-6 pt-4 pb-24 lg:pb-8 space-y-6 max-w-[1640px] w-full mx-auto min-w-0">
           {toastError && (
             <div
               role="alert"
-              className="fixed bottom-20 md:bottom-6 inset-x-4 md:inset-x-auto md:end-6 md:max-w-md z-[70] rounded-xl border border-[var(--v14-alert)]/40 bg-[var(--v14-card)] shadow-2xl px-4 py-3 text-xs font-semibold text-[var(--v14-alert)] flex items-center justify-between gap-2"
+              className="fixed bottom-24 lg:bottom-6 inset-x-4 lg:inset-x-auto lg:end-6 lg:max-w-md z-[70] rounded-xl border border-[var(--v14-alert)]/40 bg-[var(--afa-v15-card-solid)] shadow-2xl px-4 py-3 text-xs font-semibold text-[var(--v14-alert)] flex items-center justify-between gap-2"
             >
               <div className="flex items-center gap-2 min-w-0">
                 <LucideIcon name="AlertTriangle" size={16} className="shrink-0" />
@@ -1161,46 +1219,65 @@ export default function AtelierAppShell() {
         </main>
       </div>
 
-      {/* Mobile Bottom Navigation Bar (max 5 actions, fills pb-20 slot) */}
+      {/* Translucent Mobile/Tablet Bottom Navigation Bar (< 1024px) */}
       <nav
         aria-label={t("التنقل السريع", "Navigation rapide")}
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[var(--v14-border)] bg-[var(--v14-card)]/95 px-2 py-1.5 flex items-center justify-around"
+        className="afa-v16-bottom-bar lg:hidden fixed bottom-0 inset-x-0 z-40 px-2 pt-1.5 flex items-end justify-around"
       >
         {(
           [
-            { key: "dashboard", icon: "LayoutDashboard", ar: "الرئيسية", fr: "Accueil" },
+            { key: "dashboard", icon: "LayoutDashboard", ar: "القيادة", fr: "Accueil" },
             { key: "inventory", icon: "Boxes", ar: "المخزون", fr: "Stock" },
+            { key: "pos", icon: "ShoppingCart", ar: "POS", fr: "POS", isCenterPill: true },
             { key: "production", icon: "Factory", ar: "الإنتاج", fr: "Prod." },
-            { key: "pos", icon: "ShoppingCart", ar: "البيع", fr: "POS" },
-          ] as Array<{ key: ModuleKey; icon: LucideIconName; ar: string; fr: string }>
+          ] as Array<{ key: ModuleKey; icon: LucideIconName; ar: string; fr: string; isCenterPill?: boolean }>
         )
           .filter((item) => visibleNavItems.some((v) => v.key === item.key))
           .map((item) => {
             const isActive = activeTab === item.key;
+            if (item.isCenterPill) {
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  aria-current={isActive ? "page" : undefined}
+                  onClick={() => setActiveTab(item.key)}
+                  className="afa-fluid-press -mt-3 min-w-[62px] min-h-[48px] px-3.5 py-2 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold text-[#FAF9F7] border border-[#E5C17B]/55 shadow-[0_8px_20px_-6px_rgba(74,21,37,0.65)]"
+                  style={{
+                    background: isDark
+                      ? "linear-gradient(135deg, #B83B5E 0%, #7C2D44 65%, #C5A059 140%)"
+                      : "linear-gradient(135deg, #4A1525 0%, #7C2D44 70%, #C5A059 140%)",
+                  }}
+                >
+                  <LucideIcon name={item.icon} size={18} className="text-[#E5C17B]" />
+                  <span>{isAr ? item.ar : item.fr}</span>
+                </button>
+              );
+            }
             return (
               <button
                 key={item.key}
                 type="button"
                 aria-current={isActive ? "page" : undefined}
                 onClick={() => setActiveTab(item.key)}
-                className={`min-w-[56px] min-h-[44px] px-2 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${
+                className={`afa-fluid-press min-w-[54px] min-h-[44px] px-2 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${
                   isActive
-                    ? "bg-[#64283E] text-[#F4EEE7]"
+                    ? "text-[var(--afa-v15-wine)] dark:text-[#E5C17B]"
                     : "text-[var(--v14-ink-muted)] hover:text-[var(--color-text)]"
                 }`}
               >
-                <LucideIcon name={item.icon} size={17} />
-                <span>{isAr ? item.ar : item.fr}</span>
+                <LucideIcon name={item.icon} size={18} />
+                <span className="whitespace-nowrap">{isAr ? item.ar : item.fr}</span>
               </button>
             );
           })}
         <button
           type="button"
           onClick={() => setMobileDrawerOpen(true)}
-          className="min-w-[56px] min-h-[44px] px-2 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-[var(--v14-ink-muted)] hover:text-[var(--color-text)] transition-colors"
+          className="afa-fluid-press min-w-[54px] min-h-[44px] px-2 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-[var(--v14-ink-muted)] hover:text-[var(--color-text)] transition-colors"
         >
-          <LucideIcon name="Menu" size={17} />
-          <span>{t("المزيد", "Plus")}</span>
+          <LucideIcon name="Menu" size={18} />
+          <span className="whitespace-nowrap">{t("المزيد", "Plus")}</span>
         </button>
       </nav>
 

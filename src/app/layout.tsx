@@ -2,14 +2,17 @@ import "./globals.css";
 import React from "react";
 
 export const metadata = {
-  title: "ATELIER OS — AFAF EL ASLI | ورشة عفاف الاصلي",
-  description: "Minimalist Couture & Workshop ERP for Maison AFAF EL ASLI (عفاف الأصلي) — Atelier Wine Edition",
+  title: "ATELIER OS — Executive Couture ERP",
+  description: "Minimalist Couture & Workshop ERP — Dual Luxury Theme & 3D BI Edition",
 };
+
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('atelier_theme');if(t==='dark'){document.documentElement.classList.add('dark');}else{document.documentElement.classList.remove('dark');}}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ar" dir="rtl">
+    <html lang="ar" dir="rtl" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
@@ -17,7 +20,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           rel="stylesheet"
         />
       </head>
-      <body className="bg-[var(--color-background)] text-[var(--color-text)] antialiased selection:bg-[#64283E]/15 selection:text-[#64283E]">
+      <body className="bg-[var(--color-background)] text-[var(--color-text)] antialiased selection:bg-[#4A1525]/15 selection:text-[#4A1525]">
         {children}
       </body>
     </html>

@@ -18,6 +18,8 @@ interface WasteAndQcHealthCardProps {
   isAr: boolean;
   isDark: boolean;
   t: (ar: string, fr: string) => string;
+  showWaste?: boolean;
+  showQc?: boolean;
 }
 
 export function WasteAndQcHealthCard({
@@ -28,6 +30,8 @@ export function WasteAndQcHealthCard({
   isAr,
   isDark,
   t,
+  showWaste = true,
+  showQc = true,
 }: WasteAndQcHealthCardProps) {
   const wasteStats = useMemo(() => {
     if (!productionConsumptions || productionConsumptions.length === 0) {
@@ -149,10 +153,13 @@ export function WasteAndQcHealthCard({
   const greenColor = isDark ? V15_ACCENTS.emeraldDark : V15_ACCENTS.emerald;
   const roseColor = isDark ? V15_ACCENTS.roseDark : V15_ACCENTS.rose;
 
+  if (!showWaste && !showQc) return null;
+
   return (
-    <section className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+    <section className={`grid gap-5 ${showWaste && showQc ? "grid-cols-1 lg:grid-cols-2" : "grid-cols-1"}`}>
       {/* Fabric Waste Card */}
-      <div className="afa-v15-surface rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-4">
+      {showWaste && (
+      <div className="afa-v16-glass rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-4">
         <div className="flex items-start justify-between gap-2">
           <div>
             <h3 className="afa-ar-heading text-sm font-bold text-[var(--v14-ink)] flex items-center gap-2">
@@ -240,9 +247,11 @@ export function WasteAndQcHealthCard({
           </div>
         )}
       </div>
+      )}
 
       {/* QC Pass / Defect Rate Card */}
-      <div className="afa-v15-surface rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-4">
+      {showQc && (
+      <div className="afa-v16-glass rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-4">
         <div className="flex items-start justify-between gap-2">
           <div>
             <h3 className="afa-ar-heading text-sm font-bold text-[var(--v14-ink)] flex items-center gap-2">
@@ -319,6 +328,7 @@ export function WasteAndQcHealthCard({
           </div>
         )}
       </div>
+      )}
     </section>
   );
 }

@@ -277,10 +277,10 @@ export interface AuthUserSession {
 
 const EMPTY_STATE = {
   workshop: {
-    name: "ورشة عفاف الاصلي — Maison AFAF EL ASSLI",
-    nameAr: "ورشة عفاف الاصلي",
-    nameFr: "Maison AFAF EL ASSLI Haute Couture",
-    city: "الجزائر العاصمة — Alger",
+    name: "ATELIER OS",
+    nameAr: "ATELIER OS",
+    nameFr: "ATELIER OS",
+    city: "",
     currency: "DZD",
     currencyDisplay: "DZD",
     timezone: "Africa/Algiers",
@@ -290,15 +290,15 @@ const EMPTY_STATE = {
     taxIdNis: "",
     rcNumber: "",
     taxIdAi: "",
-    address: "الجزائر العاصمة — Alger",
-    addressAr: "الجزائر العاصمة",
-    addressFr: "Alger, Algérie",
+    address: "",
+    addressAr: "",
+    addressFr: "",
     logoUrl: "/assets/logo_af_crest.webp",
     invoicePrefix: "INV",
     nextInvoiceNumber: 1,
     defaultPaymentTerms: "IMMEDIATE",
-    invoiceFooterAr: "شكراً لاختياركم ورشة عفاف الاصلي",
-    invoiceFooterFr: "Merci de votre confiance — Maison AFAF EL ASSLI",
+    invoiceFooterAr: "",
+    invoiceFooterFr: "",
     defaultPrintFormat: "a4" as "a4" | "thermal",
     thermalWidthMm: 80,
     barcodeWidthMm: 50,
@@ -332,7 +332,23 @@ const AtelierContext = createContext<any>(null);
 export function AtelierStoreProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState(EMPTY_STATE);
   const [lang, setLang] = useState<Language>("ar");
-  const [theme, setTheme] = useState<ThemeMode>("light");
+  const [theme, setThemeState] = useState<ThemeMode>("light");
+  const setTheme = useCallback((next: ThemeMode | ((prev: ThemeMode) => ThemeMode)) => {
+    setThemeState((prev) => {
+      const resolved: ThemeMode = typeof next === "function" ? next(prev) : next;
+      if (typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem("atelier_theme", resolved);
+        } catch {
+          // ignore storage quota / privacy errors
+        }
+      }
+      if (typeof document !== "undefined") {
+        document.documentElement.classList.toggle("dark", resolved === "dark");
+      }
+      return resolved;
+    });
+  }, []);
   const [searchQuery, setSearchQuery] = useState("");
   const [syncStatus, setSyncStatus] = useState<"idle" | "syncing" | "synced" | "offline">("idle");
   const [authLoading, setAuthLoading] = useState(true);
@@ -741,10 +757,20 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
   }, [refreshFromServer]);
 
   useEffect(() => {
-    if (typeof document !== "undefined") {
-      document.documentElement.classList.toggle("dark", theme === "dark");
+    if (typeof window === "undefined") return;
+    try {
+      const saved = window.localStorage.getItem("atelier_theme");
+      if (saved === "dark" || saved === "light") {
+        setThemeState(saved);
+        document.documentElement.classList.toggle("dark", saved === "dark");
+        return;
+      }
+    } catch {
+      // ignore storage access errors
     }
-  }, [theme]);
+    const isDomDark = document.documentElement.classList.contains("dark");
+    setThemeState(isDomDark ? "dark" : "light");
+  }, []);
 
   const dispatchMutation = useCallback(
     async (action: string, payload: Record<string, any>) => {

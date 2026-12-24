@@ -50,7 +50,7 @@ export function ProductionPipelineCard({
         orders: inStage.length,
         pieces,
         overdueCount,
-        color: st.colorHex || [V15_ACCENTS.blue, V15_ACCENTS.indigo, V15_ACCENTS.amber, V15_ACCENTS.emerald][idx % 4],
+        color: st.colorHex || [V15_ACCENTS.wine, V15_ACCENTS.gold, V15_ACCENTS.slate, V15_ACCENTS.emerald][idx % 4],
         isQc: Boolean(st.isQcGate),
         isFinishedBucket: false,
       };

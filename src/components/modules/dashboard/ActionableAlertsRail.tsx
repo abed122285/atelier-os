@@ -191,9 +191,9 @@ export function ActionableAlertsRail({
       };
     }
     return {
-      dot: isDark ? V15_ACCENTS.blueDark : V15_ACCENTS.blue,
-      bg: isDark ? "rgba(96, 165, 250, 0.13)" : "rgba(37, 99, 235, 0.07)",
-      border: isDark ? "rgba(96, 165, 250, 0.28)" : "rgba(37, 99, 235, 0.2)",
+      dot: isDark ? V15_ACCENTS.goldDark : V15_ACCENTS.gold,
+      bg: isDark ? "rgba(229, 193, 123, 0.13)" : "rgba(197, 160, 89, 0.1)",
+      border: isDark ? "rgba(229, 193, 123, 0.28)" : "rgba(197, 160, 89, 0.26)",
     };
   };
 
@@ -202,9 +202,9 @@ export function ActionableAlertsRail({
       <section className="space-y-2.5" aria-label={t("تنبيهات ذكية قابلة للتنفيذ", "Alertes exploitables")}>
         <div className="flex items-center justify-between gap-2 px-0.5">
           <div className="flex items-center gap-2 text-xs font-bold text-[var(--v14-ink)]">
-            <LucideIcon name="AlertTriangle" size={14} className="text-[#D97706]" />
+            <LucideIcon name="AlertTriangle" size={14} className="text-[#C5A059]" />
             <span className="afa-ar-heading">{t("تنبيهات ذكية قابلة للتنفيذ", "Alertes prioritaires")}</span>
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono tabular-nums bg-[#E11D48]/12 text-[#E11D48] dark:text-[#FB7185]">
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono tabular-nums bg-[#BE123C]/12 text-[#BE123C] dark:text-[#FB7185]">
               {alerts.length}
             </span>
           </div>
@@ -213,7 +213,7 @@ export function ActionableAlertsRail({
               type="button"
               onClick={() => setDrawerOpen(true)}
               className="afa-fluid-press text-xs font-semibold hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C5A059]"
-              style={{ color: isDark ? "#D8B878" : V15_ACCENTS.wine }}
+              style={{ color: isDark ? V15_ACCENTS.goldDark : V15_ACCENTS.wine }}
             >
               {t(`عرض الكل (${alerts.length})`, `Tout voir (${alerts.length})`)}
             </button>
@@ -226,7 +226,7 @@ export function ActionableAlertsRail({
             return (
               <div
                 key={alert.id}
-                className="afa-v15-surface rounded-2xl p-3.5 flex flex-col justify-between gap-3"
+                className="afa-v16-glass rounded-2xl p-3.5 flex flex-col justify-between gap-3"
                 style={{ borderColor: st.border }}
               >
                 <div className="flex items-start gap-2.5 min-w-0">

@@ -90,7 +90,7 @@ export function DashboardCommandHeader({
               transition={FLUID_SPRING}
               onClick={() => onNavigate("pos")}
               className="afa-fluid-press min-h-[40px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 text-[#FAF9F7] shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C5A059]"
-              style={{ backgroundColor: isDark ? "#7B324C" : V15_ACCENTS.wine }}
+              style={{ backgroundColor: isDark ? V15_ACCENTS.wineDark : V15_ACCENTS.wine }}
             >
               <LucideIcon name="Plus" size={14} />
               <span>{t("فاتورة / POS", "Facture / POS")}</span>
@@ -103,7 +103,7 @@ export function DashboardCommandHeader({
               whileTap={{ scale: 0.97 }}
               transition={FLUID_SPRING}
               onClick={() => onNavigate("production")}
-              className="afa-v15-surface afa-fluid-press min-h-[40px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 text-[var(--v14-ink)] hover:border-[#C5A059]/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C5A059]"
+              className="afa-v16-glass afa-fluid-press min-h-[40px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 text-[var(--v14-ink)] hover:border-[#C5A059]/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C5A059]"
             >
               <LucideIcon name="Factory" size={14} />
               <span>{t("+ أمر إنتاج", "+ Ordre prod.")}</span>
@@ -116,7 +116,7 @@ export function DashboardCommandHeader({
               whileTap={{ scale: 0.97 }}
               transition={FLUID_SPRING}
               onClick={() => onNavigate("purchases")}
-              className="afa-v15-surface afa-fluid-press min-h-[40px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 text-[var(--v14-ink)] hover:border-[#C5A059]/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C5A059]"
+              className="afa-v16-glass afa-fluid-press min-h-[40px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 text-[var(--v14-ink)] hover:border-[#C5A059]/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C5A059]"
             >
               <LucideIcon name="ShoppingBasket" size={14} />
               <span>{t("+ شراء خامات", "+ Achat matières")}</span>
@@ -129,7 +129,7 @@ export function DashboardCommandHeader({
               whileTap={{ scale: 0.97 }}
               transition={FLUID_SPRING}
               onClick={onOpenScanner}
-              className="afa-v15-surface afa-fluid-press min-h-[40px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 text-[var(--v14-ink)] hover:border-[#C5A059]/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C5A059]"
+              className="afa-v16-glass afa-fluid-press min-h-[40px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 text-[var(--v14-ink)] hover:border-[#C5A059]/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C5A059]"
             >
               <LucideIcon name="ScanLine" size={14} />
               <span>{t("مسح QR", "Scan QR")}</span>
@@ -139,7 +139,7 @@ export function DashboardCommandHeader({
       </div>
 
       {/* Floating Translucent Sticky 3-Tab Segmented Control + Period Pills */}
-      <div className="afa-sticky-translucent sticky top-0 z-20 -mx-1 px-2.5 sm:px-3.5 py-2.5 rounded-2xl flex flex-col gap-2.5 md:flex-row md:items-center md:justify-between">
+      <div className="afa-sticky-translucent sticky top-[62px] z-20 -mx-1 px-2.5 sm:px-3.5 py-2.5 rounded-2xl flex flex-col gap-2.5 md:flex-row md:items-center md:justify-between">
         {/* Role-aware 3-Tab Segmented Control */}
         <div
           role="tablist"
@@ -160,7 +160,7 @@ export function DashboardCommandHeader({
                 onClick={() => onSelectTab(tabKey)}
                 className="relative px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap flex items-center gap-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C5A059]"
                 style={{
-                  color: active ? (isDark ? "#FAF9F7" : "#FFFFFF") : "var(--v14-ink-muted)",
+                  color: active ? "#FAF9F7" : "var(--v14-ink-muted)",
                 }}
               >
                 {active && (
@@ -168,7 +168,9 @@ export function DashboardCommandHeader({
                     layoutId="v15-tab-pill"
                     transition={FLUID_SPRING}
                     className="absolute inset-0 rounded-lg shadow-sm"
-                    style={{ backgroundColor: isDark ? "#7B324C" : V15_ACCENTS.wine }}
+                    style={{
+                      backgroundColor: isDark ? V15_ACCENTS.wineDark : V15_ACCENTS.wine,
+                    }}
                   />
                 )}
                 <LucideIcon name={meta.icon} size={14} className="relative z-10 shrink-0" />

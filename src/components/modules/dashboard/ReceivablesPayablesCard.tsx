@@ -100,7 +100,7 @@ export function ReceivablesPayablesCard({
   const roseColor = isDark ? V15_ACCENTS.roseDark : V15_ACCENTS.rose;
 
   return (
-    <section className="afa-v15-surface rounded-2xl p-5 sm:p-6 space-y-5">
+    <section className="afa-v16-glass rounded-2xl p-5 sm:p-6 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="afa-ar-heading text-sm font-bold text-[var(--v14-ink)] flex items-center gap-2">
