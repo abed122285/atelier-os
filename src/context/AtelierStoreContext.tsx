@@ -264,6 +264,93 @@ export interface WorkshopSettingsState {
   lowStockDefaultThreshold: number;
 }
 
+export interface FabricRollItem {
+  id: string;
+  materialId: string;
+  warehouseId?: string;
+  purchaseId?: string;
+  rollCode: string;
+  dyeLot: string;
+  shadeGroup: string;
+  fabricWidthCm?: number;
+  initialLengthM: number;
+  remainingLengthM: number;
+  reservedLengthM: number;
+  unitCost: number;
+  status: string;
+  notes?: string;
+  createdAt?: string;
+}
+
+export interface FabricRemnantItem {
+  id: string;
+  materialId: string;
+  sourceRollId?: string;
+  sourceOrderId?: string;
+  warehouseId?: string;
+  remnantCode: string;
+  dyeLot: string;
+  shadeGroup: string;
+  clearLengthM: number;
+  clearWidthCm: number;
+  reservedForOrderId?: string;
+  status: string;
+  notes?: string;
+  createdAt?: string;
+}
+
+export interface CuttingPlanItem {
+  id: string;
+  productionOrderId: string;
+  planCode: string;
+  markerLengthM: number;
+  fabricWidthCm: number;
+  sizeRatio: Record<string, number>;
+  totalPlies: number;
+  plannedPieces: number;
+  actualPieces: number;
+  endBitLossM: number;
+  status: string;
+  cutBy?: string;
+  cutAt?: string;
+  notes?: string;
+  createdAt?: string;
+}
+
+export interface CuttingPlanLayItem {
+  id: string;
+  cuttingPlanId: string;
+  rollId: string;
+  plyFrom: number;
+  plyTo: number;
+  lengthUsedM: number;
+  shadeGroupSnapshot: string;
+  dyeLotSnapshot: string;
+}
+
+export interface ProductionBundleItem {
+  id: string;
+  productionOrderId: string;
+  cuttingPlanId?: string;
+  rollId?: string;
+  bundleCode: string;
+  qrToken: string;
+  color: string;
+  size: string;
+  dyeLot?: string;
+  shadeGroup?: string;
+  plyRange?: string;
+  partCountPerPiece: number;
+  qtyPieces: number;
+  recutOfBundleId?: string;
+  currentStageCode: string;
+  status: string;
+  qcReleasedAt?: string;
+  qcReleasedBy?: string;
+  holdReason?: string;
+  createdAt?: string;
+}
+
 export interface AuthUserSession {
   id: string;
   organizationId?: string;
@@ -325,6 +412,11 @@ const EMPTY_STATE = {
   supplierPayments: [] as SupplierPaymentRecord[],
   qualityChecks: [] as QualityCheckRecord[],
   productionConsumptions: [] as ProductionConsumptionRecord[],
+  fabricRolls: [] as FabricRollItem[],
+  fabricRemnants: [] as FabricRemnantItem[],
+  cuttingPlans: [] as CuttingPlanItem[],
+  cuttingPlanLays: [] as CuttingPlanLayItem[],
+  productionBundles: [] as ProductionBundleItem[],
 };
 
 const AtelierContext = createContext<any>(null);
@@ -732,6 +824,98 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
                 unitCostSnapshot: Number(pc.unit_cost_snapshot ?? 0),
                 totalCostSnapshot: Number(pc.total_cost_snapshot ?? 0),
                 createdAt: pc.created_at || "",
+              }))
+            : [],
+          fabricRolls: Array.isArray(d.fabricRolls)
+            ? d.fabricRolls.map((r: any) => ({
+                id: r.id,
+                materialId: r.material_id,
+                warehouseId: r.warehouse_id || undefined,
+                purchaseId: r.purchase_id || undefined,
+                rollCode: r.roll_code,
+                dyeLot: r.dye_lot,
+                shadeGroup: r.shade_group || "STD",
+                fabricWidthCm: r.fabric_width_cm != null ? Number(r.fabric_width_cm) : undefined,
+                initialLengthM: Number(r.initial_length_m ?? 0),
+                remainingLengthM: Number(r.remaining_length_m ?? 0),
+                reservedLengthM: Number(r.reserved_length_m ?? 0),
+                unitCost: Number(r.unit_cost ?? 0),
+                status: r.status || "AVAILABLE",
+                notes: r.notes || undefined,
+                createdAt: r.created_at || undefined,
+              }))
+            : [],
+          fabricRemnants: Array.isArray(d.fabricRemnants)
+            ? d.fabricRemnants.map((rm: any) => ({
+                id: rm.id,
+                materialId: rm.material_id,
+                sourceRollId: rm.source_roll_id || undefined,
+                sourceOrderId: rm.source_order_id || undefined,
+                warehouseId: rm.warehouse_id || undefined,
+                remnantCode: rm.remnant_code,
+                dyeLot: rm.dye_lot,
+                shadeGroup: rm.shade_group,
+                clearLengthM: Number(rm.clear_length_m ?? 0),
+                clearWidthCm: Number(rm.clear_width_cm ?? 0),
+                reservedForOrderId: rm.reserved_for_order_id || undefined,
+                status: rm.status || "AVAILABLE",
+                notes: rm.notes || undefined,
+                createdAt: rm.created_at || undefined,
+              }))
+            : [],
+          cuttingPlans: Array.isArray(d.cuttingPlans)
+            ? d.cuttingPlans.map((cp: any) => ({
+                id: cp.id,
+                productionOrderId: cp.production_order_id,
+                planCode: cp.plan_code,
+                markerLengthM: Number(cp.marker_length_m ?? 0),
+                fabricWidthCm: Number(cp.fabric_width_cm ?? 0),
+                sizeRatio: (cp.size_ratio_json || {}) as Record<string, number>,
+                totalPlies: Number(cp.total_plies ?? 0),
+                plannedPieces: Number(cp.planned_pieces ?? 0),
+                actualPieces: Number(cp.actual_pieces ?? 0),
+                endBitLossM: Number(cp.end_bit_loss_m ?? 0),
+                status: cp.status || "DRAFT",
+                cutBy: cp.cut_by || undefined,
+                cutAt: cp.cut_at || undefined,
+                notes: cp.notes || undefined,
+                createdAt: cp.created_at || undefined,
+              }))
+            : [],
+          cuttingPlanLays: Array.isArray(d.cuttingPlanLays)
+            ? d.cuttingPlanLays.map((l: any) => ({
+                id: l.id,
+                cuttingPlanId: l.cutting_plan_id,
+                rollId: l.roll_id,
+                plyFrom: Number(l.ply_from ?? 1),
+                plyTo: Number(l.ply_to ?? 1),
+                lengthUsedM: Number(l.length_used_m ?? 0),
+                shadeGroupSnapshot: l.shade_group_snapshot || "STD",
+                dyeLotSnapshot: l.dye_lot_snapshot || "",
+              }))
+            : [],
+          productionBundles: Array.isArray(d.productionBundles)
+            ? d.productionBundles.map((b: any) => ({
+                id: b.id,
+                productionOrderId: b.production_order_id,
+                cuttingPlanId: b.cutting_plan_id || undefined,
+                rollId: b.roll_id || undefined,
+                bundleCode: b.bundle_code,
+                qrToken: b.qr_token,
+                color: b.color || "",
+                size: b.size || "",
+                dyeLot: b.dye_lot || undefined,
+                shadeGroup: b.shade_group || undefined,
+                plyRange: b.ply_range || undefined,
+                partCountPerPiece: Number(b.part_count_per_piece ?? 1),
+                qtyPieces: Number(b.qty_pieces ?? 0),
+                recutOfBundleId: b.recut_of_bundle_id || undefined,
+                currentStageCode: b.current_stage_code || "CUTTING",
+                status: b.status || "BUNDLED_PENDING_QC",
+                qcReleasedAt: b.qc_released_at || undefined,
+                qcReleasedBy: b.qc_released_by || undefined,
+                holdReason: b.hold_reason || undefined,
+                createdAt: b.created_at || undefined,
               }))
             : [],
         }));
@@ -1174,6 +1358,14 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
   const deleteProductionStage = async (id: string) => dispatchMutation("DELETE_PRODUCTION_STAGE", { id });
   const upsertWarehouse = async (payload: Record<string, any>) => dispatchMutation("UPSERT_WAREHOUSE", payload);
   const deleteWarehouse = async (id: string) => dispatchMutation("DELETE_WAREHOUSE", { id });
+  const upsertFabricRoll = async (payload: Record<string, any>) => dispatchMutation("UPSERT_FABRIC_ROLL", payload);
+  const recordFabricRemnant = async (payload: Record<string, any>) => dispatchMutation("RECORD_FABRIC_REMNANT", payload);
+  const createCuttingPlan = async (payload: Record<string, any>) => dispatchMutation("CREATE_CUTTING_PLAN", payload);
+  const generateBundlesFromCut = async (payload: Record<string, any>) =>
+    dispatchMutation("GENERATE_BUNDLES_FROM_CUT", payload);
+  const releaseOrHoldBundle = async (payload: Record<string, any>) =>
+    dispatchMutation("RELEASE_OR_HOLD_BUNDLE", payload);
+  const createRecutBundle = async (payload: Record<string, any>) => dispatchMutation("CREATE_RECUT_BUNDLE", payload);
 
   const kpis = useMemo(() => {
     const totalSales = state.invoices.reduce((a, b) => a + b.total, 0);
@@ -1257,6 +1449,12 @@ export function AtelierStoreProvider({ children }: { children: React.ReactNode }
         deleteProductionStage,
         upsertWarehouse,
         deleteWarehouse,
+        upsertFabricRoll,
+        recordFabricRemnant,
+        createCuttingPlan,
+        generateBundlesFromCut,
+        releaseOrHoldBundle,
+        createRecutBundle,
       }}
     >
       {children}

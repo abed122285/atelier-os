@@ -21,6 +21,7 @@ import { CountUp } from "@/components/react-bits/CountUp";
 import { AtelierModal } from "@/components/ui/AtelierModal";
 import { SmartMaterialModal } from "@/components/ui/SmartMaterialModal";
 import { buildMaterialBadges, parseMaterialSpecs } from "@/lib/materialSpecs";
+import { FabricRollsRemnantsModal } from "@/components/modules/FabricRollsRemnantsModal";
 
 interface ModuleSharedProps {
   state: any;
@@ -281,6 +282,8 @@ export function InventoryView({
   upsertCategory,
   deleteCategory,
   canManageCategories = false,
+  upsertFabricRoll,
+  recordFabricRemnant,
 }: {
   filteredMaterials: MaterialItem[];
   state?: any;
@@ -292,6 +295,8 @@ export function InventoryView({
   upsertCategory?: (payload: any) => Promise<{ ok: boolean; data?: any } | void>;
   deleteCategory?: (id: string) => Promise<{ ok: boolean; data?: any } | void>;
   canManageCategories?: boolean;
+  upsertFabricRoll?: (payload: Record<string, any>) => Promise<{ ok: boolean; data?: any } | void>;
+  recordFabricRemnant?: (payload: Record<string, any>) => Promise<{ ok: boolean; data?: any } | void>;
   adjustStock: (
     id: string,
     delta: number,
@@ -309,6 +314,7 @@ export function InventoryView({
   const [stockFilter, setStockFilter] = useState<"ALL" | "LOW" | "OK">("ALL");
 
   const [showAdd, setShowAdd] = useState(false);
+  const [showRollsModal, setShowRollsModal] = useState(false);
   const [editing, setEditing] = useState<MaterialItem | null>(null);
   const [adjustTarget, setAdjustTarget] = useState<MaterialItem | null>(null);
   const [adjForm, setAdjForm] = useState({ direction: "IN" as "IN" | "OUT", qty: 5, reason: "", lotReference: "", warehouseId: "" });
@@ -401,7 +407,16 @@ export function InventoryView({
           </select>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setShowRollsModal(true)}
+            className="min-h-[40px] px-3 rounded-xl border font-semibold flex items-center gap-1.5 transition-transform active:scale-[0.97]"
+            style={{ borderColor: "var(--border)" }}
+          >
+            <LucideIcon name="Layers" size={14} />
+            <span>{t("الأثواب والبقايا", "Rouleaux & Chutes")}</span>
+          </button>
           {visibleMaterials.length > 0 && (
             <button type="button" onClick={() => handlePrintMaterialLabels(visibleMaterials)} className="min-h-[40px] px-3 rounded-xl border font-semibold flex items-center gap-1.5" style={{ borderColor: "var(--border)" }}>
               <LucideIcon name="Barcode" size={14} />
@@ -436,6 +451,19 @@ export function InventoryView({
         upsertCategory={upsertCategory}
         deleteCategory={deleteCategory}
         canManageCategories={canManageCategories}
+      />
+
+      <FabricRollsRemnantsModal
+        open={showRollsModal}
+        onClose={() => setShowRollsModal(false)}
+        materials={state?.materials || []}
+        warehouses={warehouses}
+        fabricRolls={state?.fabricRolls || []}
+        fabricRemnants={state?.fabricRemnants || []}
+        lang={lang}
+        t={t}
+        onUpsertRoll={upsertFabricRoll || (async () => {})}
+        onRecordRemnant={recordFabricRemnant || (async () => {})}
       />
 
       <div className="hidden md:block rounded-2xl border overflow-x-auto" style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}>

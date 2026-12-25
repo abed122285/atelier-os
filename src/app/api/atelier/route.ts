@@ -46,7 +46,18 @@ import {
   CategoryUpsertSchema,
   ProductionStageUpsertSchema,
   WarehouseUpsertSchema,
+  FabricRollUpsertSchema,
+  FabricRemnantCreateSchema,
+  CuttingPlanCreateSchema,
+  GenerateBundlesFromCutSchema,
+  BundleReleaseOrHoldSchema,
+  RecutBundleCreateSchema,
 } from "@/lib/validators";
+import {
+  calcCuttingPlannedPieces,
+  checkShadeGroupConsistency,
+  computeBundleSplits,
+} from "@/lib/apparel-math";
 
 /**
  * Complete server-side mapping of all Atelier OS actions to the 27-permission RBAC model.
@@ -98,6 +109,12 @@ const ACTION_REQUIRED_PERMISSION: Record<string, PermissionCode> = {
   DELETE_PRODUCTION_STAGE: "settings.manage",
   UPSERT_WAREHOUSE: "settings.manage",
   DELETE_WAREHOUSE: "settings.manage",
+  UPSERT_FABRIC_ROLL: "inventory.adjust",
+  RECORD_FABRIC_REMNANT: "production.update",
+  CREATE_CUTTING_PLAN: "production.create",
+  GENERATE_BUNDLES_FROM_CUT: "production.update",
+  RELEASE_OR_HOLD_BUNDLE: "production.update",
+  CREATE_RECUT_BUNDLE: "production.create",
 };
 
 type AdminClient = ReturnType<typeof createSupabaseServiceRoleClient>;
@@ -310,6 +327,7 @@ export async function GET(request: NextRequest) {
     const orgProductionOrderIds = Array.isArray(productionOrders)
       ? productionOrders.map((po) => po.id).filter((id): id is string => typeof id === "string" && id.length > 0)
       : [];
+    const canViewApparelCore = canViewInventory || canViewProduction;
     const [
       warehouses,
       colors,
@@ -320,6 +338,11 @@ export async function GET(request: NextRequest) {
       supplierPayments,
       qualityChecks,
       productionConsumptions,
+      fabricRolls,
+      fabricRemnants,
+      cuttingPlans,
+      cuttingPlanLays,
+      productionBundles,
       auditLogs,
     ] = await Promise.all([
       safeOptionalSelect(admin.from("warehouses").select("*").eq("organization_id", orgId).order("is_default", { ascending: false })),
@@ -339,6 +362,21 @@ export async function GET(request: NextRequest) {
       canViewProduction && orgProductionOrderIds.length > 0
         ? safeOptionalSelect(admin.from("production_consumptions").select("id, production_order_id, material_id, reserved_qty, consumed_qty, unit_cost_snapshot, total_cost_snapshot, created_at").in("production_order_id", orgProductionOrderIds))
         : Promise.resolve([]),
+      canViewApparelCore
+        ? safeOptionalSelect(admin.from("fabric_rolls").select("*").eq("organization_id", orgId).order("created_at", { ascending: false }))
+        : Promise.resolve([]),
+      canViewApparelCore
+        ? safeOptionalSelect(admin.from("fabric_remnants").select("*").eq("organization_id", orgId).order("created_at", { ascending: false }))
+        : Promise.resolve([]),
+      canViewProduction
+        ? safeOptionalSelect(admin.from("cutting_plans").select("*").eq("organization_id", orgId).order("created_at", { ascending: false }))
+        : Promise.resolve([]),
+      canViewProduction
+        ? safeOptionalSelect(admin.from("cutting_plan_lays").select("*").eq("organization_id", orgId).order("ply_from", { ascending: true }))
+        : Promise.resolve([]),
+      canViewProduction
+        ? safeOptionalSelect(admin.from("production_bundles").select("*").eq("organization_id", orgId).order("created_at", { ascending: false }))
+        : Promise.resolve([]),
       canViewAudit
         ? safeOptionalSelect(admin.from("audit_logs").select("id, action_code, actor_username, actor_role, entity_type, entity_id, summary_ar, summary_fr, created_at").eq("organization_id", orgId).order("created_at", { ascending: false }).limit(100))
         : Promise.resolve([]),
@@ -346,8 +384,8 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       ok: true,
-      system: "ATELIER OS — Maison AFAF EL ASSLI",
-      version: "3.2.0",
+      system: "ATELIER OS",
+      version: "3.3.0",
       currentAlgiersDate: getAlgiersCurrentDateIso(),
       data: {
         settings,
@@ -362,9 +400,14 @@ export async function GET(request: NextRequest) {
         supplierPayments,
         materials,
         materialMovements,
+        fabricRolls,
+        fabricRemnants,
         purchases,
         models,
         productionOrders,
+        cuttingPlans,
+        cuttingPlanLays,
+        productionBundles,
         qualityChecks,
         productionConsumptions,
         finishedProducts,
@@ -3389,6 +3432,480 @@ export async function POST(request: NextRequest) {
         if (error) return NextResponse.json({ ok: false, error: { code: "WAREHOUSE_IN_USE", message: "Warehouse could not be deleted" } }, { status: 409 });
         await writeAuditLog(admin, user, { actionCode: "DELETE_WAREHOUSE", entityType: "warehouse", entityId: parsed.id, summaryAr: "حذف مخزن", summaryFr: "Suppression d'un entrepôt" });
         return NextResponse.json({ status: "COMMITTED" });
+      }
+
+      case "UPSERT_FABRIC_ROLL": {
+        const parsed = FabricRollUpsertSchema.parse(payload);
+        const { data: matRow } = await admin
+          .from("materials")
+          .select("id")
+          .eq("id", parsed.materialId)
+          .eq("organization_id", orgId)
+          .maybeSingle();
+        if (!matRow) {
+          return NextResponse.json({ ok: false, error: { code: "MATERIAL_NOT_FOUND", message: "Material not found in organization" } }, { status: 404 });
+        }
+        const remainingLength = parsed.remainingLengthM ?? parsed.initialLengthM;
+        if (parsed.reservedLengthM > remainingLength) {
+          return NextResponse.json(
+            { ok: false, error: { code: "INVALID_ROLL_RESERVATION", message: "Reserved length cannot exceed remaining roll length" } },
+            { status: 422 }
+          );
+        }
+        const safeWarehouseId = await resolveVerifiedWarehouseId(admin, orgId, parsed.warehouseId);
+        const rowPayload = {
+          organization_id: orgId,
+          material_id: parsed.materialId,
+          warehouse_id: safeWarehouseId,
+          purchase_id: parsed.purchaseId ?? null,
+          roll_code: parsed.rollCode.toUpperCase(),
+          dye_lot: parsed.dyeLot.trim().toUpperCase(),
+          shade_group: parsed.shadeGroup.trim().toUpperCase(),
+          fabric_width_cm: parsed.fabricWidthCm ?? null,
+          initial_length_m: roundQty(parsed.initialLengthM),
+          remaining_length_m: roundQty(remainingLength),
+          reserved_length_m: roundQty(parsed.reservedLengthM),
+          unit_cost: roundMoney(parsed.unitCost),
+          status: remainingLength <= 0 ? "EXHAUSTED" : parsed.status,
+          notes: parsed.notes ?? null,
+          updated_at: new Date().toISOString(),
+        };
+        const { data: saved, error } = parsed.id
+          ? await admin.from("fabric_rolls").update(rowPayload).eq("id", parsed.id).eq("organization_id", orgId).select("*").single()
+          : await admin.from("fabric_rolls").insert(rowPayload).select("*").single();
+        if (error || !saved) {
+          const status = isMissingRelationError(error) ? 503 : 409;
+          return NextResponse.json(
+            { ok: false, error: { code: isMissingRelationError(error) ? "MIGRATION_REQUIRED" : "SAVE_FAILED", message: "Unable to save fabric roll" } },
+            { status }
+          );
+        }
+        await writeAuditLog(admin, user, {
+          actionCode: "UPSERT_FABRIC_ROLL",
+          entityType: "fabric_roll",
+          entityId: saved.id,
+          summaryAr: `حفظ ثوب قماش ${saved.roll_code} (حوض ${saved.dye_lot} / ${saved.shade_group})`,
+          summaryFr: `Rouleau ${saved.roll_code} (lot ${saved.dye_lot} / ${saved.shade_group})`,
+        });
+        return NextResponse.json({ status: "COMMITTED", result: saved }, { status: 201 });
+      }
+
+      case "RECORD_FABRIC_REMNANT": {
+        const parsed = FabricRemnantCreateSchema.parse(payload);
+        const { data: matRow } = await admin
+          .from("materials")
+          .select("id")
+          .eq("id", parsed.materialId)
+          .eq("organization_id", orgId)
+          .maybeSingle();
+        if (!matRow) {
+          return NextResponse.json({ ok: false, error: { code: "MATERIAL_NOT_FOUND", message: "Material not found in organization" } }, { status: 404 });
+        }
+        const safeWarehouseId = await resolveVerifiedWarehouseId(admin, orgId, parsed.warehouseId);
+        const remnantCode = (parsed.remnantCode || makeDocCode("REM")).toUpperCase();
+        const rowPayload = {
+          organization_id: orgId,
+          material_id: parsed.materialId,
+          source_roll_id: parsed.sourceRollId ?? null,
+          source_order_id: parsed.sourceOrderId ?? null,
+          warehouse_id: safeWarehouseId,
+          remnant_code: remnantCode,
+          dye_lot: parsed.dyeLot.trim().toUpperCase(),
+          shade_group: parsed.shadeGroup.trim().toUpperCase(),
+          clear_length_m: roundQty(parsed.clearLengthM),
+          clear_width_cm: roundQty(parsed.clearWidthCm),
+          reserved_for_order_id: parsed.reservedForOrderId ?? null,
+          status: parsed.status,
+          notes: parsed.notes ?? null,
+        };
+        const { data: saved, error } = parsed.id
+          ? await admin.from("fabric_remnants").update(rowPayload).eq("id", parsed.id).eq("organization_id", orgId).select("*").single()
+          : await admin.from("fabric_remnants").insert(rowPayload).select("*").single();
+        if (error || !saved) {
+          const status = isMissingRelationError(error) ? 503 : 409;
+          return NextResponse.json(
+            { ok: false, error: { code: isMissingRelationError(error) ? "MIGRATION_REQUIRED" : "SAVE_FAILED", message: "Unable to record fabric remnant" } },
+            { status }
+          );
+        }
+        await writeAuditLog(admin, user, {
+          actionCode: "RECORD_FABRIC_REMNANT",
+          entityType: "fabric_remnant",
+          entityId: saved.id,
+          summaryAr: `تسجيل بقية قماش ${saved.remnant_code} (${saved.clear_length_m} م × ${saved.clear_width_cm} سم)`,
+          summaryFr: `Chute enregistrée ${saved.remnant_code} (${saved.clear_length_m}m × ${saved.clear_width_cm}cm)`,
+        });
+        return NextResponse.json({ status: "COMMITTED", result: saved }, { status: 201 });
+      }
+
+      case "CREATE_CUTTING_PLAN": {
+        const parsed = CuttingPlanCreateSchema.parse(payload);
+        const { data: poRow } = await admin
+          .from("production_orders")
+          .select("id, order_number")
+          .eq("id", parsed.productionOrderId)
+          .eq("organization_id", orgId)
+          .maybeSingle();
+        if (!poRow) {
+          return NextResponse.json({ ok: false, error: { code: "ORDER_NOT_FOUND", message: "Production order not found" } }, { status: 404 });
+        }
+
+        const rollIds = Array.from(new Set(parsed.lays.map((l) => l.rollId)));
+        const { data: rollRows, error: rollErr } = await admin
+          .from("fabric_rolls")
+          .select("id, roll_code, dye_lot, shade_group, remaining_length_m, reserved_length_m, status")
+          .eq("organization_id", orgId)
+          .in("id", rollIds);
+        if (rollErr) {
+          const status = isMissingRelationError(rollErr) ? 503 : 500;
+          return NextResponse.json(
+            { ok: false, error: { code: isMissingRelationError(rollErr) ? "MIGRATION_REQUIRED" : "DB_ERROR", message: "Unable to verify fabric rolls" } },
+            { status }
+          );
+        }
+        const rollMap = new Map((rollRows || []).map((r) => [r.id, r]));
+        if (rollMap.size !== rollIds.length) {
+          return NextResponse.json({ ok: false, error: { code: "ROLL_NOT_FOUND", message: "One or more fabric rolls were not found" } }, { status: 404 });
+        }
+
+        // Strict Shade Group 555 enforcement across all lays
+        const shadeCheck = checkShadeGroupConsistency(
+          parsed.lays.map((l) => {
+            const rr = rollMap.get(l.rollId)!;
+            return { shadeGroup: rr.shade_group, dyeLot: rr.dye_lot };
+          })
+        );
+        const isOwner = user.accountType === "OWNER" || user.roleCode === "OWNER_ADMIN";
+        if (!shadeCheck.consistent) {
+          const allowOverride = isOwner && parsed.overrideShadeMismatch && Boolean(parsed.overrideReason?.trim());
+          if (!allowOverride) {
+            return NextResponse.json(
+              {
+                ok: false,
+                error: {
+                  code: "SHADE_GROUP_MISMATCH",
+                  message: "Rolls in the same cutting plan must share the same shade group (Owner override requires reason)",
+                },
+              },
+              { status: 422 }
+            );
+          }
+        }
+
+        // Check lay ply validity & roll remaining length
+        const usedByRoll = new Map<string, number>();
+        for (const l of parsed.lays) {
+          if (l.plyTo < l.plyFrom) {
+            return NextResponse.json({ ok: false, error: { code: "INVALID_PLY_RANGE", message: "plyTo must be >= plyFrom" } }, { status: 422 });
+          }
+          usedByRoll.set(l.rollId, (usedByRoll.get(l.rollId) || 0) + l.lengthUsedM);
+        }
+        for (const [rid, used] of Array.from(usedByRoll.entries())) {
+          const rr = rollMap.get(rid)!;
+          if (used > Number(rr.remaining_length_m)) {
+            return NextResponse.json(
+              { ok: false, error: { code: "INSUFFICIENT_ROLL_LENGTH", message: "Roll length insufficient for requested lay" } },
+              { status: 422 }
+            );
+          }
+        }
+
+        const { plannedPieces } = calcCuttingPlannedPieces(parsed.sizeRatio, parsed.totalPlies);
+        if (plannedPieces <= 0) {
+          return NextResponse.json({ ok: false, error: { code: "INVALID_SIZE_RATIO", message: "At least one size ratio must be positive" } }, { status: 422 });
+        }
+
+        const planCode = (parsed.planCode || makeDocCode("CUT")).toUpperCase();
+        const { data: plan, error: planErr } = await admin
+          .from("cutting_plans")
+          .insert({
+            organization_id: orgId,
+            production_order_id: parsed.productionOrderId,
+            plan_code: planCode,
+            marker_length_m: roundQty(parsed.markerLengthM),
+            fabric_width_cm: roundQty(parsed.fabricWidthCm),
+            size_ratio_json: parsed.sizeRatio as Json,
+            total_plies: parsed.totalPlies,
+            planned_pieces: plannedPieces,
+            end_bit_loss_m: roundQty(parsed.endBitLossM),
+            status: "CUT",
+            cut_by: user.fullName,
+            cut_at: new Date().toISOString(),
+            notes: parsed.notes ?? null,
+          })
+          .select("*")
+          .single();
+        if (planErr || !plan) {
+          return NextResponse.json({ ok: false, error: { code: "SAVE_FAILED", message: "Unable to create cutting plan" } }, { status: 409 });
+        }
+
+        const layInserts = parsed.lays.map((l) => {
+          const rr = rollMap.get(l.rollId)!;
+          return {
+            organization_id: orgId,
+            cutting_plan_id: plan.id,
+            roll_id: l.rollId,
+            ply_from: l.plyFrom,
+            ply_to: l.plyTo,
+            length_used_m: roundQty(l.lengthUsedM),
+            shade_group_snapshot: rr.shade_group,
+            dye_lot_snapshot: rr.dye_lot,
+          };
+        });
+        await admin.from("cutting_plan_lays").insert(layInserts);
+
+        // Deduct used length from each roll and clamp reserved length safely
+        for (const [rid, used] of Array.from(usedByRoll.entries())) {
+          const rr = rollMap.get(rid)!;
+          const nextRem = Math.max(0, roundQty(Number(rr.remaining_length_m) - used));
+          const nextRes = Math.min(nextRem, Number(rr.reserved_length_m || 0));
+          await admin
+            .from("fabric_rolls")
+            .update({
+              remaining_length_m: nextRem,
+              reserved_length_m: nextRes,
+              status: nextRem <= 0 ? "EXHAUSTED" : "IN_USE",
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", rid)
+            .eq("organization_id", orgId);
+        }
+
+        await writeAuditLog(admin, user, {
+          actionCode: "CREATE_CUTTING_PLAN",
+          entityType: "cutting_plan",
+          entityId: plan.id,
+          summaryAr: shadeCheck.consistent
+            ? `إنشاء خطة قص ${plan.plan_code} (${plannedPieces} قطعة)`
+            : `خطة قص ${plan.plan_code} مع تجاوز تدرّج لوني (موافقة المالك: ${parsed.overrideReason})`,
+          summaryFr: shadeCheck.consistent
+            ? `Plan de coupe ${plan.plan_code} (${plannedPieces} pcs)`
+            : `Plan de coupe ${plan.plan_code} avec dérogation nuance (${parsed.overrideReason})`,
+          metadata: { shadeGroups: shadeCheck.shadeGroups, override: !shadeCheck.consistent, overrideReason: parsed.overrideReason ?? null } as Json,
+        });
+
+        return NextResponse.json({ status: "COMMITTED", result: { plan, lays: layInserts, shadeCheck } }, { status: 201 });
+      }
+
+      case "GENERATE_BUNDLES_FROM_CUT": {
+        const parsed = GenerateBundlesFromCutSchema.parse(payload);
+        // Replay protection via idempotency_key
+        const { data: existingBundles } = await admin
+          .from("production_bundles")
+          .select("*")
+          .eq("organization_id", orgId)
+          .eq("idempotency_key", `${parsed.idempotencyKey}:1`);
+        if (existingBundles && existingBundles.length > 0) {
+          const { data: allReplay } = await admin
+            .from("production_bundles")
+            .select("*")
+            .eq("organization_id", orgId)
+            .eq("cutting_plan_id", parsed.cuttingPlanId);
+          return NextResponse.json({ status: "IDEMPOTENT_REPLAY", result: allReplay || existingBundles });
+        }
+
+        const { data: plan } = await admin
+          .from("cutting_plans")
+          .select("*")
+          .eq("id", parsed.cuttingPlanId)
+          .eq("organization_id", orgId)
+          .maybeSingle();
+        if (!plan) {
+          return NextResponse.json({ ok: false, error: { code: "CUTTING_PLAN_NOT_FOUND", message: "Cutting plan not found" } }, { status: 404 });
+        }
+        const { data: poRow } = await admin
+          .from("production_orders")
+          .select("id, order_number, color_label, current_stage_code")
+          .eq("id", plan.production_order_id)
+          .eq("organization_id", orgId)
+          .maybeSingle();
+        if (!poRow) {
+          return NextResponse.json({ ok: false, error: { code: "ORDER_NOT_FOUND", message: "Production order not found" } }, { status: 404 });
+        }
+
+        const { data: firstLay } = await admin
+          .from("cutting_plan_lays")
+          .select("roll_id, ply_from, ply_to, dye_lot_snapshot, shade_group_snapshot")
+          .eq("cutting_plan_id", plan.id)
+          .eq("organization_id", orgId)
+          .order("ply_from", { ascending: true })
+          .limit(1)
+          .maybeSingle();
+
+        const ratioObj = (plan.size_ratio_json || {}) as Record<string, number>;
+        const { perSize } = calcCuttingPlannedPieces(ratioObj, plan.total_plies);
+        const rowsToInsert: Array<Record<string, unknown>> = [];
+        let seq = 1;
+        for (const [size, pcs] of Object.entries(perSize)) {
+          const splits = computeBundleSplits(poRow.order_number, size, pcs, parsed.bundleSize, seq);
+          for (const sp of splits) {
+            rowsToInsert.push({
+              organization_id: orgId,
+              production_order_id: poRow.id,
+              cutting_plan_id: plan.id,
+              roll_id: parsed.rollId ?? firstLay?.roll_id ?? null,
+              bundle_code: sp.bundleCode,
+              qr_token: `B-${crypto.randomBytes(6).toString("hex").toUpperCase()}`,
+              color: poRow.color_label,
+              size: sp.size,
+              dye_lot: firstLay?.dye_lot_snapshot ?? null,
+              shade_group: firstLay?.shade_group_snapshot ?? null,
+              ply_range: parsed.plyRange || (firstLay ? `${firstLay.ply_from}-${firstLay.ply_to}` : `1-${plan.total_plies}`),
+              part_count_per_piece: parsed.partCountPerPiece,
+              qty_pieces: sp.qtyPieces,
+              current_stage_code: poRow.current_stage_code || "CUTTING",
+              status: "BUNDLED_PENDING_QC",
+              idempotency_key: `${parsed.idempotencyKey}:${seq}`,
+            });
+            seq += 1;
+          }
+        }
+        if (rowsToInsert.length === 0) {
+          return NextResponse.json({ ok: false, error: { code: "NO_BUNDLES_TO_CREATE", message: "Cutting plan has zero pieces" } }, { status: 422 });
+        }
+        const { data: created, error: bErr } = await admin
+          .from("production_bundles")
+          .insert(rowsToInsert as any)
+          .select("*");
+        if (bErr || !created) {
+          return NextResponse.json({ ok: false, error: { code: "SAVE_FAILED", message: "Unable to generate bundles" } }, { status: 409 });
+        }
+        await admin
+          .from("cutting_plans")
+          .update({ status: "RELEASED", actual_pieces: rowsToInsert.reduce((s, r) => s + Number(r.qty_pieces || 0), 0) })
+          .eq("id", plan.id)
+          .eq("organization_id", orgId);
+
+        await writeAuditLog(admin, user, {
+          actionCode: "GENERATE_BUNDLES_FROM_CUT",
+          entityType: "cutting_plan",
+          entityId: plan.id,
+          summaryAr: `توليد ${created.length} حزمة (QR) من خطة القص ${plan.plan_code}`,
+          summaryFr: `Génération de ${created.length} paquets QR depuis ${plan.plan_code}`,
+        });
+        return NextResponse.json({ status: "COMMITTED", result: created }, { status: 201 });
+      }
+
+      case "RELEASE_OR_HOLD_BUNDLE": {
+        const parsed = BundleReleaseOrHoldSchema.parse(payload);
+        const updateData: Record<string, unknown> = {
+          status: parsed.decision,
+          hold_reason: parsed.decision === "RELEASED" ? null : (parsed.holdReason || null),
+          updated_at: new Date().toISOString(),
+        };
+        if (parsed.decision === "RELEASED") {
+          updateData.qc_released_at = new Date().toISOString();
+          updateData.qc_released_by = user.fullName;
+        }
+        const { data: updated, error } = await admin
+          .from("production_bundles")
+          .update(updateData as any)
+          .eq("id", parsed.bundleId)
+          .eq("organization_id", orgId)
+          .select("*")
+          .single();
+        if (error || !updated) {
+          return NextResponse.json({ ok: false, error: { code: "BUNDLE_NOT_FOUND", message: "Bundle not found" } }, { status: 404 });
+        }
+        await writeAuditLog(admin, user, {
+          actionCode: "RELEASE_OR_HOLD_BUNDLE",
+          entityType: "production_bundle",
+          entityId: updated.id,
+          summaryAr: `تحديث حالة الحزمة ${updated.bundle_code} إلى ${parsed.decision}`,
+          summaryFr: `Paquet ${updated.bundle_code} passé à ${parsed.decision}`,
+        });
+        return NextResponse.json({ status: "COMMITTED", result: updated });
+      }
+
+      case "CREATE_RECUT_BUNDLE": {
+        const parsed = RecutBundleCreateSchema.parse(payload);
+        const { data: replay } = await admin
+          .from("production_bundles")
+          .select("*")
+          .eq("organization_id", orgId)
+          .eq("idempotency_key", parsed.idempotencyKey)
+          .maybeSingle();
+        if (replay) {
+          return NextResponse.json({ status: "IDEMPOTENT_REPLAY", result: replay });
+        }
+        const { data: orig } = await admin
+          .from("production_bundles")
+          .select("*")
+          .eq("id", parsed.recutOfBundleId)
+          .eq("organization_id", orgId)
+          .maybeSingle();
+        if (!orig) {
+          return NextResponse.json({ ok: false, error: { code: "BUNDLE_NOT_FOUND", message: "Original bundle not found" } }, { status: 404 });
+        }
+        const { data: roll } = await admin
+          .from("fabric_rolls")
+          .select("*")
+          .eq("id", parsed.rollId)
+          .eq("organization_id", orgId)
+          .maybeSingle();
+        if (!roll) {
+          return NextResponse.json({ ok: false, error: { code: "ROLL_NOT_FOUND", message: "Fabric roll not found" } }, { status: 404 });
+        }
+
+        // Strict Shade Group 555 check on recut!
+        const check = checkShadeGroupConsistency(
+          [{ shadeGroup: roll.shade_group, dyeLot: roll.dye_lot }],
+          orig.shade_group || undefined
+        );
+        const isOwner = user.accountType === "OWNER" || user.roleCode === "OWNER_ADMIN";
+        if (!check.consistent) {
+          const allowOverride = isOwner && parsed.overrideShadeMismatch && Boolean(parsed.overrideReason?.trim());
+          if (!allowOverride) {
+            return NextResponse.json(
+              {
+                ok: false,
+                error: {
+                  code: "SHADE_GROUP_MISMATCH",
+                  message: "Recut roll shade group does not match original bundle (Owner override requires reason)",
+                },
+              },
+              { status: 422 }
+            );
+          }
+        }
+
+        const recutCode = `${orig.bundle_code}-RC${crypto.randomBytes(2).toString("hex").toUpperCase()}`;
+        const { data: created, error } = await admin
+          .from("production_bundles")
+          .insert({
+            organization_id: orgId,
+            production_order_id: orig.production_order_id,
+            cutting_plan_id: orig.cutting_plan_id,
+            roll_id: roll.id,
+            bundle_code: recutCode,
+            qr_token: `RC-${crypto.randomBytes(6).toString("hex").toUpperCase()}`,
+            color: orig.color,
+            size: orig.size,
+            dye_lot: roll.dye_lot,
+            shade_group: roll.shade_group,
+            ply_range: "RECUT",
+            part_count_per_piece: orig.part_count_per_piece,
+            qty_pieces: parsed.qtyPieces,
+            recut_of_bundle_id: orig.id,
+            current_stage_code: "CUTTING",
+            status: "BUNDLED_PENDING_QC",
+            hold_reason: parsed.reason,
+            idempotency_key: parsed.idempotencyKey,
+          })
+          .select("*")
+          .single();
+        if (error || !created) {
+          return NextResponse.json({ ok: false, error: { code: "SAVE_FAILED", message: "Unable to create recut bundle" } }, { status: 409 });
+        }
+        await writeAuditLog(admin, user, {
+          actionCode: "CREATE_RECUT_BUNDLE",
+          entityType: "production_bundle",
+          entityId: created.id,
+          summaryAr: `إعادة قص حزمة ${created.bundle_code} بدلاً من ${orig.bundle_code}`,
+          summaryFr: `Recoupe paquet ${created.bundle_code} (source ${orig.bundle_code})`,
+          metadata: { override: !check.consistent, overrideReason: parsed.overrideReason ?? null, reason: parsed.reason } as Json,
+        });
+        return NextResponse.json({ status: "COMMITTED", result: created }, { status: 201 });
       }
 
       default:

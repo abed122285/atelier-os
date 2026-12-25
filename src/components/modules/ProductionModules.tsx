@@ -10,6 +10,7 @@ import { ProductQrModal } from "@/components/ui/ProductQrCard";
 import { ReadyStockModal } from "@/components/ui/ReadyStockModal";
 import { AtelierEmptyState } from "@/components/ui/AtelierEmptyState";
 import { buildPublicProductUrl, generateQrDataUrl } from "@/lib/qr";
+import { CuttingBundlesPanel } from "@/components/modules/CuttingBundlesPanel";
 
 interface ProductionSharedProps {
   state: any;
@@ -29,6 +30,11 @@ export function ProductionView({
   onClearPreset,
   initialStageFilter,
   onClearStageFilter,
+  isOwner = false,
+  onCreateCuttingPlan,
+  onGenerateBundles,
+  onReleaseOrHoldBundle,
+  onRecutBundle,
 }: ProductionSharedProps & {
   createProductionOrder: (payload: any) => Promise<{ ok: boolean } | void>;
   assignProductionOrder: (orderId: string, artisan: string) => Promise<{ ok: boolean } | void>;
@@ -50,6 +56,11 @@ export function ProductionView({
   onClearPreset?: () => void;
   initialStageFilter?: string | null;
   onClearStageFilter?: () => void;
+  isOwner?: boolean;
+  onCreateCuttingPlan?: (payload: Record<string, any>) => Promise<{ ok: boolean; data?: any } | void>;
+  onGenerateBundles?: (payload: Record<string, any>) => Promise<{ ok: boolean; data?: any } | void>;
+  onReleaseOrHoldBundle?: (payload: Record<string, any>) => Promise<{ ok: boolean; data?: any } | void>;
+  onRecutBundle?: (payload: Record<string, any>) => Promise<{ ok: boolean; data?: any } | void>;
 }) {
   const isAr = lang === "ar";
   const stages: ProductionStage[] = useMemo(
@@ -61,6 +72,7 @@ export function ProductionView({
   );
 
   const [showAdd, setShowAdd] = useState(false);
+  const [viewMode, setViewMode] = useState<"kanban" | "cutting">("kanban");
   const [modelId, setModelId] = useState(state.models[0]?.id || "");
   const [size, setSize] = useState("M");
   const [color, setColor] = useState("Noir");
@@ -187,7 +199,43 @@ export function ProductionView({
         style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}
       >
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          {(["ACTIVE", "COMPLETED", "ALL"] as const).map((k) => (
+          <div
+            className="inline-flex rounded-xl border p-0.5"
+            style={{ borderColor: "var(--border)", backgroundColor: "var(--surface-muted)" }}
+            role="tablist"
+            aria-label={t("وضع عرض الإنتاج", "Mode d'affichage production")}
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === "kanban"}
+              onClick={() => setViewMode("kanban")}
+              className="min-h-[34px] px-3 rounded-lg font-semibold flex items-center gap-1.5 transition-transform active:scale-[0.97]"
+              style={{
+                backgroundColor: viewMode === "kanban" ? "var(--surface)" : "transparent",
+                color: viewMode === "kanban" ? "var(--accent)" : "var(--text-secondary)",
+              }}
+            >
+              <LucideIcon name="Columns3" size={14} />
+              <span>{t("لوحة المراحل", "Kanban")}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === "cutting"}
+              onClick={() => setViewMode("cutting")}
+              className="min-h-[34px] px-3 rounded-lg font-semibold flex items-center gap-1.5 transition-transform active:scale-[0.97]"
+              style={{
+                backgroundColor: viewMode === "cutting" ? "var(--surface)" : "transparent",
+                color: viewMode === "cutting" ? "var(--accent)" : "var(--text-secondary)",
+              }}
+            >
+              <LucideIcon name="Scissors" size={14} />
+              <span>{t("خطط القص والحزم QR", "Coupe & Paquets QR")}</span>
+            </button>
+          </div>
+
+          {viewMode === "kanban" && (["ACTIVE", "COMPLETED", "ALL"] as const).map((k) => (
             <button
               key={k}
               type="button"
@@ -202,7 +250,7 @@ export function ProductionView({
               {k === "ACTIVE" ? t("جارية", "En cours") : k === "COMPLETED" ? t("مكتملة", "Terminés") : t("الكل", "Tous")}
             </button>
           ))}
-          {stageFilter && (
+          {viewMode === "kanban" && stageFilter && (
             <button
               type="button"
               onClick={() => setStageFilter(null)}
@@ -227,7 +275,7 @@ export function ProductionView({
         <button
           type="button"
           onClick={() => setShowAdd(true)}
-          className="min-h-[40px] px-4 rounded-xl text-white text-xs font-semibold flex items-center gap-1.5"
+          className="min-h-[40px] px-4 rounded-xl text-white text-xs font-semibold flex items-center gap-1.5 transition-transform active:scale-[0.97]"
           style={{ backgroundColor: "var(--accent)" }}
         >
           <LucideIcon name="Plus" size={15} />
@@ -235,7 +283,27 @@ export function ProductionView({
         </button>
       </div>
 
-      {/* Kanban Board (Dynamic stages from Settings) */}
+      {viewMode === "cutting" ? (
+        <CuttingBundlesPanel
+          houseName={(isAr ? state.workshop?.nameAr : state.workshop?.nameFr) || state.workshop?.name || "ATELIER OS"}
+          labelWidthMm={45}
+          labelHeightMm={35}
+          isOwner={isOwner}
+          productionOrders={state.productionOrders || []}
+          models={state.models || []}
+          fabricRolls={state.fabricRolls || []}
+          cuttingPlans={state.cuttingPlans || []}
+          cuttingPlanLays={state.cuttingPlanLays || []}
+          productionBundles={state.productionBundles || []}
+          lang={lang}
+          t={t}
+          onCreateCuttingPlan={onCreateCuttingPlan || (async () => {})}
+          onGenerateBundles={onGenerateBundles || (async () => {})}
+          onReleaseOrHold={onReleaseOrHoldBundle || (async () => {})}
+          onRecutBundle={onRecutBundle || (async () => {})}
+        />
+      ) : (
+      /* Kanban Board (Dynamic stages from Settings) */
       <div className="overflow-x-auto pb-2">
         {(() => {
           const visibleStages = stageFilter ? stages.filter((s) => s.code === stageFilter) : stages;
@@ -385,6 +453,7 @@ export function ProductionView({
           );
         })()}
       </div>
+      )}
 
       {/* Create Order Modal */}
       <AtelierModal

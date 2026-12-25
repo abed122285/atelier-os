@@ -135,6 +135,12 @@ export default function AtelierAppShell() {
     deleteProductionStage,
     upsertWarehouse,
     deleteWarehouse,
+    upsertFabricRoll,
+    recordFabricRemnant,
+    createCuttingPlan,
+    generateBundlesFromCut,
+    releaseOrHoldBundle,
+    createRecutBundle,
   } = useAtelierStore();
 
   const [activeTab, setActiveTab] = useState<ModuleKey>("dashboard");
@@ -746,6 +752,8 @@ export default function AtelierAppShell() {
               upsertCategory={upsertCategory}
               deleteCategory={deleteCategory}
               canManageCategories={canManageCategories}
+              upsertFabricRoll={upsertFabricRoll}
+              recordFabricRemnant={recordFabricRemnant}
             />
           )}
 
@@ -797,6 +805,11 @@ export default function AtelierAppShell() {
               onClearPreset={() => setProductionPreset(null)}
               initialStageFilter={productionStageFilter}
               onClearStageFilter={() => setProductionStageFilter(null)}
+              isOwner={authUser.accountType === "OWNER" || authUser.roleCode === "OWNER_ADMIN"}
+              onCreateCuttingPlan={createCuttingPlan}
+              onGenerateBundles={generateBundlesFromCut}
+              onReleaseOrHoldBundle={releaseOrHoldBundle}
+              onRecutBundle={createRecutBundle}
             />
           )}
 

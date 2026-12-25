@@ -415,3 +415,85 @@ export const WarehouseUpsertSchema = z.object({
   isDefault: z.boolean().default(false),
 });
 
+// =============================================================================
+// V17.1 Apparel Core Schemas (Dye Lots, Rolls, Remnants, Cutting & Bundles)
+// =============================================================================
+export const FabricRollUpsertSchema = z.object({
+  id: z.string().uuid().optional(),
+  materialId: z.string().uuid(),
+  warehouseId: z.string().uuid().optional().nullable(),
+  purchaseId: z.string().uuid().optional().nullable(),
+  rollCode: z.string().min(1).max(48).regex(/^[A-Za-z0-9_-]+$/),
+  dyeLot: z.string().min(1).max(48),
+  shadeGroup: z.string().min(1).max(24).default("STD"),
+  fabricWidthCm: z.number().positive().max(500).optional().nullable(),
+  initialLengthM: z.number().positive().max(50000),
+  remainingLengthM: z.number().min(0).max(50000).optional(),
+  reservedLengthM: z.number().min(0).max(50000).default(0),
+  unitCost: z.number().min(0).max(10000000).default(0),
+  status: z.enum(["AVAILABLE", "IN_USE", "EXHAUSTED", "QUARANTINED"]).default("AVAILABLE"),
+  notes: z.string().max(500).optional().nullable(),
+});
+
+export const FabricRemnantCreateSchema = z.object({
+  id: z.string().uuid().optional(),
+  materialId: z.string().uuid(),
+  sourceRollId: z.string().uuid().optional().nullable(),
+  sourceOrderId: z.string().uuid().optional().nullable(),
+  warehouseId: z.string().uuid().optional().nullable(),
+  remnantCode: z.string().min(1).max(48).regex(/^[A-Za-z0-9_-]+$/).optional(),
+  dyeLot: z.string().min(1).max(48),
+  shadeGroup: z.string().min(1).max(24),
+  clearLengthM: z.number().positive().max(5000),
+  clearWidthCm: z.number().positive().max(500),
+  reservedForOrderId: z.string().uuid().optional().nullable(),
+  status: z.enum(["AVAILABLE", "RESERVED", "CONSUMED", "SCRAPPED"]).default("AVAILABLE"),
+  notes: z.string().max(500).optional().nullable(),
+});
+
+export const CuttingPlanLayInputSchema = z.object({
+  rollId: z.string().uuid(),
+  plyFrom: z.number().int().min(1).max(10000),
+  plyTo: z.number().int().min(1).max(10000),
+  lengthUsedM: z.number().positive().max(50000),
+});
+
+export const CuttingPlanCreateSchema = z.object({
+  idempotencyKey: z.string().min(6).max(128).optional(),
+  productionOrderId: z.string().uuid(),
+  planCode: z.string().min(1).max(48).regex(/^[A-Za-z0-9_-]+$/).optional(),
+  markerLengthM: z.number().positive().max(500),
+  fabricWidthCm: z.number().positive().max(500),
+  sizeRatio: z.record(z.string().min(1).max(24), z.number().int().min(0).max(100)),
+  totalPlies: z.number().int().min(1).max(5000),
+  endBitLossM: z.number().min(0).max(500).default(0),
+  lays: z.array(CuttingPlanLayInputSchema).min(1).max(50),
+  overrideShadeMismatch: z.boolean().default(false),
+  overrideReason: z.string().max(300).optional(),
+  notes: z.string().max(500).optional(),
+});
+
+export const GenerateBundlesFromCutSchema = z.object({
+  idempotencyKey: z.string().min(6).max(128),
+  cuttingPlanId: z.string().uuid(),
+  bundleSize: z.number().int().min(1).max(500).default(10),
+  partCountPerPiece: z.number().int().min(1).max(100).default(1),
+  rollId: z.string().uuid().optional().nullable(),
+  plyRange: z.string().max(40).optional(),
+});
+
+export const BundleReleaseOrHoldSchema = z.object({
+  bundleId: z.string().uuid(),
+  decision: z.enum(["RELEASED", "HOLD", "REWORK"]),
+  holdReason: z.string().max(300).optional(),
+});
+
+export const RecutBundleCreateSchema = z.object({
+  idempotencyKey: z.string().min(6).max(128),
+  recutOfBundleId: z.string().uuid(),
+  rollId: z.string().uuid(),
+  qtyPieces: z.number().int().min(1).max(500),
+  reason: z.string().min(3).max(300),
+  overrideShadeMismatch: z.boolean().default(false),
+  overrideReason: z.string().max(300).optional(),
+});

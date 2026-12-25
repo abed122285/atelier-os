@@ -243,26 +243,53 @@ export type Database = {
       bill_of_material_items: {
         Row: {
           bom_id: string
+          color_code: string | null
+          garments_in_marker: number | null
+          gsm: number | null
           id: string
+          is_dtm: boolean
+          marker_length_m: number | null
+          marker_width_cm: number | null
           material_id: string
           notes: string | null
+          pattern_version: string | null
           quantity_per_unit: number
+          shrinkage_pct: number
+          size_code: string | null
           wastage_percent: number
         }
         Insert: {
           bom_id: string
+          color_code?: string | null
+          garments_in_marker?: number | null
+          gsm?: number | null
           id?: string
+          is_dtm?: boolean
+          marker_length_m?: number | null
+          marker_width_cm?: number | null
           material_id: string
           notes?: string | null
+          pattern_version?: string | null
           quantity_per_unit: number
+          shrinkage_pct?: number
+          size_code?: string | null
           wastage_percent?: number
         }
         Update: {
           bom_id?: string
+          color_code?: string | null
+          garments_in_marker?: number | null
+          gsm?: number | null
           id?: string
+          is_dtm?: boolean
+          marker_length_m?: number | null
+          marker_width_cm?: number | null
           material_id?: string
           notes?: string | null
+          pattern_version?: string | null
           quantity_per_unit?: number
+          shrinkage_pct?: number
+          size_code?: string | null
           wastage_percent?: number
         }
         Relationships: [
@@ -281,6 +308,303 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      cutting_plan_lays: {
+        Row: {
+          created_at: string
+          cutting_plan_id: string
+          dye_lot_snapshot: string
+          id: string
+          length_used_m: number
+          organization_id: string
+          ply_from: number
+          ply_to: number
+          roll_id: string
+          shade_group_snapshot: string
+        }
+        Insert: {
+          created_at?: string
+          cutting_plan_id: string
+          dye_lot_snapshot: string
+          id?: string
+          length_used_m: number
+          organization_id: string
+          ply_from: number
+          ply_to: number
+          roll_id: string
+          shade_group_snapshot: string
+        }
+        Update: {
+          created_at?: string
+          cutting_plan_id?: string
+          dye_lot_snapshot?: string
+          id?: string
+          length_used_m?: number
+          organization_id?: string
+          ply_from?: number
+          ply_to?: number
+          roll_id?: string
+          shade_group_snapshot?: string
+        }
+        Relationships: []
+      }
+      cutting_plans: {
+        Row: {
+          actual_pieces: number
+          created_at: string
+          cut_at: string | null
+          cut_by: string | null
+          end_bit_loss_m: number
+          fabric_width_cm: number
+          id: string
+          marker_length_m: number
+          notes: string | null
+          organization_id: string
+          plan_code: string
+          planned_pieces: number
+          production_order_id: string
+          size_ratio_json: Json
+          status: string
+          total_plies: number
+        }
+        Insert: {
+          actual_pieces?: number
+          created_at?: string
+          cut_at?: string | null
+          cut_by?: string | null
+          end_bit_loss_m?: number
+          fabric_width_cm: number
+          id?: string
+          marker_length_m: number
+          notes?: string | null
+          organization_id: string
+          plan_code: string
+          planned_pieces: number
+          production_order_id: string
+          size_ratio_json?: Json
+          status?: string
+          total_plies: number
+        }
+        Update: {
+          actual_pieces?: number
+          created_at?: string
+          cut_at?: string | null
+          cut_by?: string | null
+          end_bit_loss_m?: number
+          fabric_width_cm?: number
+          id?: string
+          marker_length_m?: number
+          notes?: string | null
+          organization_id?: string
+          plan_code?: string
+          planned_pieces?: number
+          production_order_id?: string
+          size_ratio_json?: Json
+          status?: string
+          total_plies?: number
+        }
+        Relationships: []
+      }
+      fabric_remnants: {
+        Row: {
+          clear_length_m: number
+          clear_width_cm: number
+          created_at: string
+          dye_lot: string
+          id: string
+          material_id: string
+          notes: string | null
+          organization_id: string
+          remnant_code: string
+          reserved_for_order_id: string | null
+          shade_group: string
+          source_order_id: string | null
+          source_roll_id: string | null
+          status: string
+          warehouse_id: string | null
+        }
+        Insert: {
+          clear_length_m: number
+          clear_width_cm: number
+          created_at?: string
+          dye_lot: string
+          id?: string
+          material_id: string
+          notes?: string | null
+          organization_id: string
+          remnant_code: string
+          reserved_for_order_id?: string | null
+          shade_group: string
+          source_order_id?: string | null
+          source_roll_id?: string | null
+          status?: string
+          warehouse_id?: string | null
+        }
+        Update: {
+          clear_length_m?: number
+          clear_width_cm?: number
+          created_at?: string
+          dye_lot?: string
+          id?: string
+          material_id?: string
+          notes?: string | null
+          organization_id?: string
+          remnant_code?: string
+          reserved_for_order_id?: string | null
+          shade_group?: string
+          source_order_id?: string | null
+          source_roll_id?: string | null
+          status?: string
+          warehouse_id?: string | null
+        }
+        Relationships: []
+      }
+      fabric_rolls: {
+        Row: {
+          created_at: string
+          dye_lot: string
+          fabric_width_cm: number | null
+          id: string
+          initial_length_m: number
+          inspected_at: string | null
+          material_id: string
+          notes: string | null
+          organization_id: string
+          purchase_id: string | null
+          remaining_length_m: number
+          reserved_length_m: number
+          roll_code: string
+          shade_group: string
+          status: string
+          unit_cost: number
+          updated_at: string
+          warehouse_id: string | null
+        }
+        Insert: {
+          created_at?: string
+          dye_lot: string
+          fabric_width_cm?: number | null
+          id?: string
+          initial_length_m: number
+          inspected_at?: string | null
+          material_id: string
+          notes?: string | null
+          organization_id: string
+          purchase_id?: string | null
+          remaining_length_m: number
+          reserved_length_m?: number
+          roll_code: string
+          shade_group?: string
+          status?: string
+          unit_cost?: number
+          updated_at?: string
+          warehouse_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          dye_lot?: string
+          fabric_width_cm?: number | null
+          id?: string
+          initial_length_m?: number
+          inspected_at?: string | null
+          material_id?: string
+          notes?: string | null
+          organization_id?: string
+          purchase_id?: string | null
+          remaining_length_m?: number
+          reserved_length_m?: number
+          roll_code?: string
+          shade_group?: string
+          status?: string
+          unit_cost?: number
+          updated_at?: string
+          warehouse_id?: string | null
+        }
+        Relationships: []
+      }
+      production_bundles: {
+        Row: {
+          assigned_worker_id: string | null
+          bundle_code: string
+          color: string
+          created_at: string
+          current_stage_code: string
+          cutting_plan_id: string | null
+          dye_lot: string | null
+          hold_reason: string | null
+          id: string
+          idempotency_key: string | null
+          organization_id: string
+          part_count_per_piece: number
+          ply_range: string | null
+          production_order_id: string
+          qc_released_at: string | null
+          qc_released_by: string | null
+          qr_token: string
+          qty_pieces: number
+          recut_of_bundle_id: string | null
+          roll_id: string | null
+          shade_group: string | null
+          size: string
+          status: string
+          unit_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          assigned_worker_id?: string | null
+          bundle_code: string
+          color: string
+          created_at?: string
+          current_stage_code?: string
+          cutting_plan_id?: string | null
+          dye_lot?: string | null
+          hold_reason?: string | null
+          id?: string
+          idempotency_key?: string | null
+          organization_id: string
+          part_count_per_piece?: number
+          ply_range?: string | null
+          production_order_id: string
+          qc_released_at?: string | null
+          qc_released_by?: string | null
+          qr_token: string
+          qty_pieces: number
+          recut_of_bundle_id?: string | null
+          roll_id?: string | null
+          shade_group?: string | null
+          size: string
+          status?: string
+          unit_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          assigned_worker_id?: string | null
+          bundle_code?: string
+          color?: string
+          created_at?: string
+          current_stage_code?: string
+          cutting_plan_id?: string | null
+          dye_lot?: string | null
+          hold_reason?: string | null
+          id?: string
+          idempotency_key?: string | null
+          organization_id?: string
+          part_count_per_piece?: number
+          ply_range?: string | null
+          production_order_id?: string
+          qc_released_at?: string | null
+          qc_released_by?: string | null
+          qr_token?: string
+          qty_pieces?: number
+          recut_of_bundle_id?: string | null
+          roll_id?: string | null
+          shade_group?: string | null
+          size?: string
+          status?: string
+          unit_id?: string | null
+          updated_at?: string
+        }
+        Relationships: []
       }
       bill_of_materials: {
         Row: {
@@ -873,6 +1197,8 @@ export type Database = {
           reason: string
           reference_id: string
           reference_type: string
+          remnant_id: string | null
+          roll_id: string | null
           total_cost: number
           lot_reference: string | null
           unit_cost: number
@@ -893,6 +1219,8 @@ export type Database = {
           reason: string
           reference_id: string
           reference_type: string
+          remnant_id?: string | null
+          roll_id?: string | null
           total_cost?: number
           lot_reference?: string | null
           unit_cost?: number
@@ -913,6 +1241,8 @@ export type Database = {
           reason?: string
           reference_id?: string
           reference_type?: string
+          remnant_id?: string | null
+          roll_id?: string | null
           lot_reference?: string | null
           total_cost?: number
           unit_cost?: number
